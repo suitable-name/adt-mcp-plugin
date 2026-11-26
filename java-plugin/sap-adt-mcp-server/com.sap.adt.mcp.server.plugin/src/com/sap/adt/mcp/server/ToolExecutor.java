@@ -5,6 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -22,16 +24,23 @@ import com.sap.adt.mcp.tools.ToolCatalog;
  * <p>The caller supplies the relay layer and the local policy, so the legacy path passes the global local policy
  * and a stream passes global and per-desktop permissions combined.</p>
  */
-public final class ToolExecutor {
+public final class ToolExecutor implements LocalDispatch {
     /** The relay refused or did not list the tool. */
     public static final int RELAY_DENIED = -32_001;
     /** This Eclipse's local permissions refused the call. */
     public static final int LOCAL_DENIED = -32_002;
     public static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+    /** A second local call waits this long for the running one, then gets {@link #BUSY} (B4). */
+    public static final long LOCAL_BUSY_WAIT_MILLIS = 30_000;
+    /** The local endpoint answers a call that waited too long, or one that was canceled, with this code. */
+    public static final int BUSY = -32_000;
 
     private final Map<String, McpTool> tools = new LinkedHashMap<>();
     private final AdtRestClient sapSession;
     private final ToolCatalog catalog;
+    /** Serializes local calls so that a waiting call can give up; the SAP session monitor stays the real lock. */
+    private final Semaphore localSlot = new Semaphore(1, true);
+    private final long localBusyWaitMillis;
 
     /** Production constructor: the bundled tool table. */
     public ToolExecutor(List<McpTool> registeredTools, AdtRestClient sapSession) {
@@ -39,6 +48,13 @@ public final class ToolExecutor {
     }
 
     public ToolExecutor(List<McpTool> registeredTools, AdtRestClient sapSession, ToolCatalog catalog) {
+        this(registeredTools, sapSession, catalog, LOCAL_BUSY_WAIT_MILLIS);
+    }
+
+    /** @param localBusyWaitMillis how long a local call waits for a running one (tests use a short time) */
+    public ToolExecutor(List<McpTool> registeredTools, AdtRestClient sapSession, ToolCatalog catalog,
+            long localBusyWaitMillis) {
+        this.localBusyWaitMillis = localBusyWaitMillis;
         this.sapSession = sapSession;
         this.catalog = catalog;
         for (McpTool tool : registeredTools) {
@@ -73,18 +89,62 @@ public final class ToolExecutor {
         return success(id, result);
     }
 
+    /** The tools this Eclipse's local policy allows, for the local endpoint (no relay layer). */
+    @Override
+    public JsonObject listLocal(JsonElement id, LocalPolicy policy) {
+        return list(id, null, policy);
+    }
+
+    /**
+     * A call from the local endpoint: the same validation, {@code synchronized (sapSession)}, package scopes and
+     * response limit as the relay paths, with no relay layer ({@code relayAllowed = null}, no relay package scopes).
+     * A call waits up to the busy time for a running one, then fails with {@link #BUSY}. An interrupt (cancel or
+     * deadline) while waiting ends the wait.
+     */
+    @Override
+    public JsonObject callLocal(JsonElement id, JsonObject params, LocalPolicy policy, ErrorDetail errorDetail) {
+        boolean acquired;
+        try {
+            acquired = localSlot.tryAcquire(localBusyWaitMillis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return error(id, BUSY, "The call was canceled before dispatch.");
+        }
+        if (!acquired) {
+            return error(id, BUSY, "Busy: another SAP call is still running. Try again in a moment.");
+        }
+        try {
+            return execute(id, params, null, RelayPackageScopes.NONE, policy, errorDetail);
+        } finally {
+            localSlot.release();
+        }
+    }
+
+    /** Same as the overload with an error detail, with {@link ErrorDetail#NONE}: the fixed failure text. */
+    public JsonObject call(JsonElement id, JsonObject params, Set<String> relayAllowed, JsonElement relayPackageScopes,
+            LocalPolicy local) {
+        return call(id, params, relayAllowed, relayPackageScopes, local, ErrorDetail.NONE);
+    }
+
     /**
      * @param relayAllowed the relay's allowed tool names, or null from an old relay that sends no list
      * @param relayPackageScopes the relay's package scope layers (a JSON array of arrays); null or malformed fails closed
+     * @param errorDetail how much of a SAP error the result may carry; the caller passes the level that applies to
+     *        its path (see {@link ErrorDetail} and {@link ErrorDetailSource#effective})
      */
     public JsonObject call(JsonElement id, JsonObject params, Set<String> relayAllowed, JsonElement relayPackageScopes,
-            LocalPolicy local) {
+            LocalPolicy local, ErrorDetail errorDetail) {
         RelayPackageScopes scopes;
         try {
             scopes = RelayPackageScopes.parse(relayPackageScopes);
         } catch (IllegalArgumentException e) {
             return error(id, -32602, "Missing or invalid relay package restrictions.");
         }
+        return execute(id, params, relayAllowed, scopes, local, errorDetail);
+    }
+
+    private JsonObject execute(JsonElement id, JsonObject params, Set<String> relayAllowed, RelayPackageScopes scopes,
+            LocalPolicy local, ErrorDetail errorDetail) {
         McpTool tool = tools.get(string(params.get("name")));
         if (tool == null) {
             return error(id, -32602, "Unknown relay tool.");
@@ -131,8 +191,9 @@ public final class ToolExecutor {
             Thread.currentThread().interrupt();
             return success(id, toolResult("The call was interrupted. Check SAP for changes before retrying.", true));
         } catch (Exception e) {
-            // SAP exceptions can include the request URI and the entire SAP response body.
-            return success(id, toolResult("The SAP tool failed. Its outcome is unknown. Check SAP before retrying.", true));
+            // SAP exceptions can include the request URI and the entire SAP response body. Only ErrorResults decides
+            // what of it reaches the model.
+            return success(id, toolResult(ErrorResults.text(e, tool.toolClass(), errorDetail), true));
         }
     }
 

@@ -210,12 +210,20 @@ public final class AdtProjectClient extends AdtRestClient {
             }
         }
         if (response.getStatus() < 200 || response.getStatus() >= 300) {
-            throw new IOException("SAP returned HTTP " + response.getStatus() + " for " + method
-                    + ". Check the selected ADT project's connection and authorizations.");
+            // Keeps the body and the path (never the query: it carries lockHandle) for the error passthrough.
+            throw new AdtHttpException(response.getStatus(), method.toString(), uri.getRawPath(),
+                    headerValue(response, "Content-Type"), responseBody);
         }
         Map<String, List<String>> fields = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         response.getHeaders().getFieldMap().forEach((name, value) -> fields.put(name, List.of(value)));
         return new ProjectResponse(response.getStatus(), HttpHeaders.of(fields, (name, value) -> true), responseBody, uri);
+    }
+
+    private static String headerValue(IResponse response, String name) {
+        for (var field : response.getHeaders().getFieldMap().entrySet()) {
+            if (name.equalsIgnoreCase(field.getKey())) return field.getValue();
+        }
+        return "";
     }
 
     @Override

@@ -1,0 +1,3 @@
+Method: GET
+Path: /sap/bc/adt/ddic/domains/zdom_test
+Accept: application/vnd.sap.adt.domains.v2+xml

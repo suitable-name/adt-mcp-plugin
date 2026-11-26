@@ -34,6 +34,36 @@ Check the version banner for Maven 3.10.0 and your chosen JDK. A successful reac
 
 Tycho 5.0.4 may report that SAP JCo artifacts cannot be mapped to Maven Central coordinates. These dependencies resolve from SAP's p2 repository; a successful reactor build confirms their availability. This upstream mapping warning is separate from Java compilation warnings. Tycho's mapping configuration is not exposed in this release. [Tycho issue 6145](https://github.com/eclipse-tycho/tycho/issues/6145)
 
+### All Java Harnesses
+
+`java-plugin/sap-adt-mcp-server/tests/run-harnesses.sh` compiles and runs every standalone Java harness, 18 in all, and stops at the first failure. Run it from the repository root in Git Bash or WSL (or on Linux). `JAVA_HOME` must point at a JDK 17 or newer. It needs no Eclipse jars and no network, and it uses the bundled Gson. It ends with "All Java harnesses passed."
+
+```bash
+export JAVA_HOME=/path/to/jdk
+bash java-plugin/sap-adt-mcp-server/tests/run-harnesses.sh
+```
+
+| Harness | Covers |
+| --- | --- |
+| `PackagePolicyRegression` | Package scopes, object identity, search filtering, lock ownership |
+| `LocalPolicyRegression` | This Eclipse's permissions and their intersection with the relay's. Given `tests/policy-vectors.json` it also checks the shared agreement vectors (null, empty and explicit tool lists, default-enabled and default-disabled tools, read-only, package patterns, one or two layers); `policy::tests::layers_agree_with_the_plugin_on_the_shared_vectors` in `src/policy.rs` evaluates the same file, so Java and Rust cannot drift. A tool that is off by default must be listed in every layer |
+| `LegacySwitchRegression` | **Allow unencrypted relay calls** |
+| `RelayLinkRegression` | Enrollment and pairing links against `link-vectors.json` |
+| `RelayEnrollmentRegression` | CA pinning in enrollment |
+| `PairingRegression` | The plugin side of pairing |
+| `StreamRequestsRegression` | The encrypted-stream MCP session and per-desktop permissions |
+| `ErrorPassthroughRegression` | `AdtHttpException`, the ADT error parser, the error result shape and its 4 KiB cap, `outcome` per phase, the three `errors.detail` levels, the separate `errors.detail.unencrypted` key for legacy relay calls, plugin argument errors at each level, the preference rules. Reads the synthetic bodies in `tests/fixtures/adt/errors` |
+| `ToolCatalogRegression` | The 15 tools against `resources/tools.json` (version 1 and 2, `defaultEnabled`, `risk`) |
+| `TunnelProtocolRegression`, `InnerKeysRegression`, `InnerChannelRegression` | The end-to-end tunnel (see "Java Tunnel Harnesses") |
+| `LocalEndpointRegression` | The local endpoint on a real loopback socket: every request check in order (path, method, `Host`, `Origin`, token, `Content-Type`, body size), the rate limit that never blocks a correct token, `local.requireToken` off (no token or a wrong one is served, the limiter is idle, `Host`, `Origin`, `Content-Type` and the size cap still apply, switching at runtime needs no restart), the port-in-use failure, legacy `initialize` for each version, `server/discover`, `-32020` and `-32022`, notifications, cancel, the deadline, a client that disconnects, the busy rule, stalled connections (valid headers, large `Content-Length`, no body, with and without a token) that must not starve the workers, the cap on waiting calls that keeps `ping`, `initialize`, `server/discover` and `tools/list` answerable, the 503 of a full queue, and the era rules (unsupported `MCP-Protocol-Version` header, legacy `_meta` version, a client's response object) |
+| `ModeSwitchRegression` | Switching modes stops the other side, the endpoint stops when the project is lost, `local.allowed=false` blocks the start, auto-start, the mode and port settings, the read-only default of the Local endpoint profile, the token, `local.requireToken` (default true, admin lock, unparsable is true) and the command without a header |
+| `AdtCapabilitiesRegression` (adt) | ADT discovery parsing, lookups, content type choice, failing closed |
+| `ToolRegistryRegression` (adt) | The 15 original tools in their old order, and their names, descriptions and input schemas byte for byte against `tests/fixtures/adt/schemas/tool-schemas-baseline.json` (generated from the starting state; the new object types TTYP, ENQU, MSAG, AUTH, SUSO and NROB resolve only through `AdtUrlResolver.resolveExtendedObjectUrl`); discovery-dependent tools appear only when every required collection is listed |
+| `AbstractWriteToolRegression` (adt) | The lock, write, activate, unlock sequence of `SetSourceTool` against the code it replaced: same results, same requests |
+| `ObjectXmlRegression` (adt) | Read-modify-write of ADT object XML keeps elements the plugin does not model |
+
+The four harnesses marked (adt) run through `run_adt` in the script: they use `tests/support/FakeAdtRestClient`, which replays the files under `tests/fixtures/adt` (discovery, ddic, errors). Those files carry `SYNTHETIC` in their names because they were built from the documented format. A real capture replaces each one; see [adt-capture-guide.md](adt-capture-guide.md), which also lists what the captures for the transport, DDIC, message class, authorization and change-package tools need. The Java classes of the Eclipse UI (`McpServerView`, the preference page) import Eclipse and SWT and are not compiled by the harnesses; their decisions live in `LocalModeController` and `PermissionsModel`, which are.
+
 ### Java Package-Policy Harness
 
 Run this block in the same PowerShell session. The standalone harness uses an in-memory SAP client to exercise scope parsing, object identity, search filtering, rejection of unverified targets, and isolation and clearing of explicit lock ownership. Each run compiles into a fresh temporary directory with the selected JDK and bundled Gson. Successful completion produces exit code zero. This harness does not exercise the live ADT connection adapter or native login dialog.
@@ -56,7 +86,7 @@ Run this block from the checkout root in the same PowerShell session. It exercis
 $classes = New-Item -ItemType Directory -Path (Join-Path $env:TEMP "sap-adt-local-policy-$([guid]::NewGuid())")
 & "$env:JAVA_HOME/bin/javac.exe" --release 17 -cp $gson -sourcepath "$plugin/src" -d $classes.FullName "$eclipseProject/tests/LocalPolicyRegression.java"
 if ($LASTEXITCODE -ne 0) { throw "Harness compilation failed with exit code $LASTEXITCODE." }
-& "$env:JAVA_HOME/bin/java.exe" -ea -cp "$($classes.FullName);$gson" com.sap.adt.mcp.server.LocalPolicyRegression
+& "$env:JAVA_HOME/bin/java.exe" -ea -cp "$($classes.FullName);$gson" com.sap.adt.mcp.server.LocalPolicyRegression "$eclipseProject/tests/policy-vectors.json"
 if ($LASTEXITCODE -ne 0) { throw "The local-permissions harness failed with exit code $LASTEXITCODE." }
 ```
 
@@ -212,6 +242,27 @@ Remove-Item Env:SAP_ADT_INTEROP
 
 Collect screenshots of the Enrollment list, Clients, the Access Rules editor, Logs, and the Eclipse registration and connection views, including the ABAP project selector and selected-project status. Inspect the native ADT login dialog visually without recording credentials. Include a small terminal and a normal-size terminal. Redact enrollment tokens, profile contents, fingerprints, request metadata, and company-specific values before sharing. Record which checks ran, which succeeded, the first failure, and the exact toolchain used.
 
+## Live Acceptance: Local Mode and Error Passthrough
+
+Run these on a development system in a Z test package or `$TMP`, with the rebuilt plugin installed and an authenticated ADT project. They are a procedure to run, not a record of completed validation. Record the SAP release and what you saw.
+
+- [ ] **Optional import resolves.** Start Eclipse, open the SAP ADT Relay view, choose **Local** and click **Start Local Endpoint**. The status line shows "Listening on http://127.0.0.1:<port>/mcp". If it shows "Local mode needs a JRE with jdk.httpserver", the Eclipse runtime does not provide `com.sun.net.httpserver` through the optional `Import-Package`; in the OSGi console (`ss`, `bundle com.sap.adt.mcp.server.plugin`) check whether the bundle resolved, and switch back to Relay mode, which must still work. Record the JRE (`java -version`) and result.
+- [ ] **View layout.** In Relay mode the view shows Register, Connect Relay and the pairing controls, and no local controls. In Local mode it shows **Start Local Endpoint**, **Copy Claude Code command**, **Show token**, **Copy token**, **New token**, **Local Permissions...** and **Recent calls**, and no relay controls. The token is masked until **Show token**. Check a small and a normal window size.
+- [ ] **Claude Code connects.** Click **Copy Claude Code command**, run it in a terminal, start `claude`, run `/mcp`. The server `sap-adt` shows as connected and its tools are listed (read tools only while the Local endpoint profile is still read-only). Ask for a known object with `sap_search_object` and compare with Eclipse. **Recent calls** lists the call with tool, result and duration and no arguments.
+- [ ] **Read-only default.** With unsaved Local endpoint permissions, `sap_set_source` is not listed and a direct call is refused. In **Local Permissions...** turn read-only off, restrict to `Z*`, and confirm the next call (without reconnecting) honors it.
+- [ ] **Token.** Click **New token**, confirm. The old command now fails with 401 (`/mcp` shows the server as failed). Run the new copied command and it connects again. Check that the token is not in Eclipse's log or the output area.
+- [ ] **Token off and on.** In **Preferences → MCP Relay → Local mode** untick **Require a bearer token for the local endpoint** (the warning appears) and apply, with the endpoint running. Without restarting: the status line reads "· no token ·", **Show token**, **Copy token** and **New token** are disabled, and **Copy Claude Code command** copies `claude mcp add --scope user --transport http sap-adt http://127.0.0.1:<port>/mcp` with no `--header`. Run it (`claude mcp remove sap-adt` first) and `/mcp` shows the server connected. A browser `fetch` from a web page to the endpoint still fails (403). Tick the box again: the old header-less registration now fails with 401, and the first copied command with the original token connects again (the token was kept). With `local.requireToken=false` and `permissions.locked=true` in `plugin_customization.ini` plus a restart with `-clean`, the checkbox is read-only and shows the administrator's value.
+- [ ] **Port.** Set another port in **Preferences → MCP Relay → Local mode**, restart the endpoint and re-add the server. Start the endpoint in a second Eclipse on the same port: the start must fail with a message that names the port and must not move to another port.
+- [ ] **Error text: lock conflict.** Lock a test class in ADT as the same SAP user or as another user, then ask Claude Code to write the source with `sap_set_source`. The result is an error whose text holds the SAP message, the exception type and the T100 key (JSON with `error.source` `sap`, `httpStatus` such as 423, `outcome`). Release the lock in SM12 afterwards.
+- [ ] **Error text: missing authorization.** Use a user without the authorization (for example no development authorization for the package, or a read call on an object the user may not see). The result carries SAP's message and status 403 or the T100 key, and a hint about the user's authorizations.
+- [ ] **Failed activation.** Write source with a syntax error through `sap_set_source`. The activation messages with line numbers come back as a normal tool result, not as an error, and `outcome` is not claimed as restored (the restore feature is not part of this phase). Check the object in SAP: it holds the new inactive source.
+- [ ] **errors.detail levels.** Set `none` in **Preferences → MCP Relay → SAP error detail**: the next failure shows only "The SAP tool failed. Its outcome is unknown. Check SAP before retrying." Set `full` and trigger an error that is not an ADT exception, if you can (an HTTP error page): an `excerpt` appears. Set Default again: Local mode gives `sap`. The separate **Unencrypted relay calls** control (default `none`, with its warning that the relay can read these texts) must not change what Local mode returns, and `errors.detail` must not change what a legacy relay call returns.
+- [ ] **Administrator lock.** Put `local.allowed=false` and `permissions.locked=true` in `plugin_customization.ini` and restart Eclipse with `-clean`. The view offers no Local mode and **Allow Local mode** is read-only in the preferences.
+- [ ] **Switching modes.** From Local mode with a running endpoint choose **Relay**: the endpoint stops and Claude Code's next call fails. Connect the relay, pair or use a paired desktop and run the same read tool through it. Switch back to Local without restarting Eclipse and start the endpoint again. Closing the ADT project while the endpoint runs stops it and the output area says so.
+- [ ] **Relay mode unchanged.** The existing rows of the acceptance matrix above (enrollment, pairing, policy changes, package boundary) still pass.
+
+Phases 4 to 7 add tools whose request and response bodies must be captured first. Follow [adt-capture-guide.md](adt-capture-guide.md) for those captures and the fixture layout.
+
 ## Troubleshooting
 
 | Symptom | Where to Look |
@@ -225,6 +276,9 @@ Collect screenshots of the Enrollment list, Clients, the Access Rules editor, Lo
 | Scoped lookup returns no result | Compare the object's owning package with both allowlists. Missing or ambiguous SAP ownership metadata prevents a scoped result. Package prefixes match names rather than the SAP package hierarchy. |
 | Host reports invalid stdio JSON | Confirm it launches the portable client with `connect --profile`, using absolute paths, directly in its MCP configuration. Enrollment and server startup are separate commands. |
 | SAP rejects the request | Check the selected ADT project's connection, login, SAP authorizations, object state, and transport requirements. If the project selection was invalidated, restore the connection through ADT, select the intended project again, and reconnect the relay. Relay policy grants cannot expand the SAP account's rights. |
+| Local mode will not start | The message in the output area names the cause: the port is in use (change it in **Preferences → MCP Relay → Local mode**), the JRE lacks `jdk.httpserver`, no ABAP project is selected, or an administrator disabled Local mode (`local.allowed=false`). |
+| Claude Code gets 401, 403 or 429 from the local endpoint | 401: wrong or old token, copy the command again (**New token** invalidates the old one). 403: a foreign `Host` or any `Origin` header. 429: more than 20 wrong tokens in a minute; a correct token is still served. 415: the request is not `application/json`. |
+| Tool errors show only a fixed text | `errors.detail` is `none`, or the call came over an unencrypted relay path, where `errors.detail.unencrypted` (default `none`) applies. See the [security model](security-model.md#sap-error-detail). |
 | Lost reply during a write | Inspect SAP for changed source, activation, and outstanding locks. Reconcile the object before deciding to repeat the request. |
 
 Use the server's **Logs** tab or the service's stderr stream. Keep workstation and SAP diagnostics associated with the same request and time. Never paste a private key, an enrollment token, profile JSON, or a SAP password into a defect report.

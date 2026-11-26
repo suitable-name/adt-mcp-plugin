@@ -43,18 +43,26 @@ struct ToolTable {
     tools: Vec<ToolEntry>,
 }
 
-/// The client's copy of the shared tool table (`tools.json`), parsed once.
-static TOOL_CLASSES: LazyLock<HashMap<String, Class>> = LazyLock::new(|| {
-    let table: ToolTable = serde_json::from_str(include_str!(
-        "../../../java-plugin/sap-adt-mcp-server/com.sap.adt.mcp.server.plugin/resources/tools.json"
-    ))
-    .expect("tools.json is valid");
-    assert!(table.version == 1, "tools.json has an unsupported version");
-    table
+/// Parses a tool table (`tools.json`) of version 1 or 2 into tool classes. The relay-side fields
+/// added in version 2 (`defaultEnabled`, `risk`) do not concern the envelope and are ignored.
+fn parse_tool_classes(json: &str) -> Result<HashMap<String, Class>, String> {
+    let table: ToolTable = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    if !matches!(table.version, 1 | 2) {
+        return Err(format!("unsupported tools.json version {}", table.version));
+    }
+    Ok(table
         .tools
         .into_iter()
         .map(|tool| (tool.name, tool.class))
-        .collect()
+        .collect())
+}
+
+/// The client's copy of the shared tool table (`tools.json`), parsed once.
+static TOOL_CLASSES: LazyLock<HashMap<String, Class>> = LazyLock::new(|| {
+    parse_tool_classes(include_str!(
+        "../../../java-plugin/sap-adt-mcp-server/com.sap.adt.mcp.server.plugin/resources/tools.json"
+    ))
+    .expect("tools.json is valid")
 });
 
 /// The action class of a tool, from the shared table.
@@ -585,6 +593,16 @@ mod tests {
         assert_eq!(tool_class("sap_set_source"), Some(Class::Write));
         assert_eq!(tool_class("sap_sql_query"), Some(Class::Execute));
         assert_eq!(tool_class("not_a_tool"), None);
+    }
+
+    #[test]
+    fn tool_tables_of_version_1_and_2_are_accepted() {
+        let v1 = r#"{"version":1,"tools":[{"name":"a","class":"read","packageAware":true,"components":[]}]}"#;
+        let v2 = r#"{"version":2,"tools":[{"name":"a","class":"write","packageAware":true,"components":[],"defaultEnabled":false,"risk":"high"}]}"#;
+        assert_eq!(parse_tool_classes(v1).unwrap()["a"], Class::Read);
+        assert_eq!(parse_tool_classes(v2).unwrap()["a"], Class::Write);
+        assert!(parse_tool_classes(r#"{"version":3,"tools":[]}"#).is_err());
+        assert!(parse_tool_classes(r#"{"version":0,"tools":[]}"#).is_err());
     }
 
     #[test]

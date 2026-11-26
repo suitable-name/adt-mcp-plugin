@@ -43,6 +43,20 @@ public final class AdtUrlResolver {
         OBJECT_URL_TEMPLATES.put("BDEF", "/sap/bc/adt/bopf/bdef/sources/{name}");
     }
 
+    /**
+     * Object URLs of the types that only the new DDIC, message class, authorization and number range tools use
+     * (confirmed on S2D, SAP_BASIS 757). They are deliberately not in {@link #OBJECT_URL_TEMPLATES}: the existing
+     * tools resolve through {@link #resolveObjectUrl}, which must not accept these types, so their input schemas and
+     * behaviour stay as they were. TTYP, MSAG, AUTH, SUSO and NROB are XML documents without {@code /source/main}.
+     */
+    private static final Map<String, String> EXTENDED_URL_TEMPLATES = Map.of(
+            "TTYP", "/sap/bc/adt/ddic/tabletypes/{name}",
+            "ENQU", "/sap/bc/adt/ddic/lockobjects/sources/{name}",
+            "MSAG", "/sap/bc/adt/messageclass/{name}",
+            "AUTH", "/sap/bc/adt/aps/iam/auth/{name}",
+            "SUSO", "/sap/bc/adt/aps/iam/suso/{name}",
+            "NROB", "/sap/bc/adt/numberranges/objects/{name}");
+
     public static String resolveObjectUrl(String objectType, String objectName) {
         if (objectType == null || objectType.isEmpty()
                 || objectName == null || objectName.isEmpty()) {
@@ -54,6 +68,17 @@ public final class AdtUrlResolver {
             return template.replace("{name}", objectName.toLowerCase(Locale.ROOT).replace("/", "%2f"));
         }
         return null;
+    }
+
+    /**
+     * Like {@link #resolveObjectUrl}, and also the types of {@link #EXTENDED_URL_TEMPLATES}. For the new tools only.
+     */
+    public static String resolveExtendedObjectUrl(String objectType, String objectName) {
+        String url = resolveObjectUrl(objectType, objectName);
+        if (url != null || objectType == null || objectName == null || objectName.isEmpty()) return url;
+        String template = EXTENDED_URL_TEMPLATES.get(objectType.toUpperCase(Locale.ROOT));
+        return template == null ? null
+                : template.replace("{name}", objectName.toLowerCase(Locale.ROOT).replace("/", "%2f"));
     }
 
     public static String resolveSourceUrl(String objectType, String objectName) {

@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use crate::{
-    policy::{PolicyStore, Rules, TOOLS},
+    policy::{PolicyStore, Rules, TOOLS, ToolRisk, default_enabled, risk},
     security::EnrolledClient,
 };
 
@@ -112,7 +112,11 @@ impl Editor {
                 KeyCode::Char(' ') => {
                     if let Some(&tool) = TOOLS.get(*index) {
                         let values = selected.get_or_insert_with(|| {
-                            TOOLS.iter().map(|&name| name.to_owned()).collect()
+                            TOOLS
+                                .iter()
+                                .filter(|&&name| default_enabled(name))
+                                .map(|&name| name.to_owned())
+                                .collect()
                         });
                         if let Some(pos) = values.iter().position(|name| name == tool) {
                             values.remove(pos);
@@ -185,7 +189,10 @@ impl Editor {
                 let contents = format!(
                     "Read-Only Mode    {}\n\n{encryption}Allowed Actions\n{}\n\nAllowed Packages\n{}\n\n{}",
                     if self.rules.read_only { "On" } else { "Off" },
-                    describe(self.rules.actions.as_deref()),
+                    self.rules.actions.as_deref().map_or_else(
+                        || "All default-enabled tools".to_owned(),
+                        |actions| describe(Some(actions))
+                    ),
                     describe(self.rules.packages.as_deref()),
                     self.target.as_ref().map_or_else(
                         || "Global restrictions apply to every desktop.".to_owned(),
@@ -211,10 +218,13 @@ impl Editor {
                 let items = TOOLS
                     .iter()
                     .map(|&tool| {
-                        let allowed = selected
-                            .as_ref()
-                            .is_none_or(|list| list.iter().any(|s| s == tool));
-                        format!("[{}] {tool}", if allowed { 'x' } else { ' ' })
+                        let allowed = tool_ticked(selected.as_deref(), tool);
+                        let mark = if risk(tool) == Some(ToolRisk::High) {
+                            " ! high risk"
+                        } else {
+                            ""
+                        };
+                        format!("[{}] {tool}{mark}", if allowed { 'x' } else { ' ' })
                     })
                     .collect::<Vec<_>>();
                 let mut state = ListState::default().with_selected(Some(*index));
@@ -247,7 +257,7 @@ impl Editor {
                 "R Read-Only · E Require Encryption · A Actions · P Packages · S Save · L Reload · Esc Cancel"
             }
             Page::Actions { .. } => {
-                "↑/↓ Select · Space Toggle · * Allow All · 0 Clear · Enter Apply · Esc Cancel"
+                "↑/↓ Select · Space Toggle · * Default Tools · 0 Clear · Enter Apply · Esc Cancel"
             }
             Page::Packages(_) => "Type Patterns · Ctrl+U Clear · Enter Apply · Esc Cancel",
             Page::Remove => "Enter Remove Override · Esc Cancel",
@@ -255,10 +265,33 @@ impl Editor {
     }
 }
 
+/// Whether the tool is ticked: listed by name, or covered by an unrestricted list (`None`),
+/// which leaves out tools that are off by default.
+fn tool_ticked(selected: Option<&[String]>, tool: &str) -> bool {
+    selected.map_or_else(
+        || default_enabled(tool),
+        |list| list.iter().any(|s| s == tool),
+    )
+}
+
 fn describe(values: Option<&[String]>) -> String {
     match values {
         None => "Unrestricted".into(),
         Some([]) => "None".into(),
         Some(values) => values.join(", "),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unrestricted_list_ticks_default_enabled_tools_only() {
+        assert!(tool_ticked(None, "sap_get_source"));
+        assert!(!tool_ticked(None, "unknown"));
+        let list = ["sap_lock".to_owned()];
+        assert!(tool_ticked(Some(&list), "sap_lock"));
+        assert!(!tool_ticked(Some(&list), "sap_get_source"));
     }
 }

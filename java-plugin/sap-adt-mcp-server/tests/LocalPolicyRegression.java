@@ -31,7 +31,7 @@ public final class LocalPolicyRegression {
     private static final int RELAY = -32_001;
     private static final int LOCAL = -32_002;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         ToolCatalog catalog = loadCatalog();
         localReadOnlyBlocksAWriteTheRelayAllows(catalog);
         compromisedRelayStub(catalog);
@@ -40,6 +40,71 @@ public final class LocalPolicyRegression {
         lockFlagMakesTheStoreReadOnly();
         catalogVerificationIsWired(catalog);
         patternRulesMatchTheRelay();
+        unrestrictedListLeavesOutToolsThatAreOffByDefault();
+        if (args.length > 0) sharedPolicyVectors(args[0]);
+    }
+
+    /** The vectors that src/policy.rs evaluates as well: both implementations must allow the same tools. */
+    private static void sharedPolicyVectors(String file) throws Exception {
+        JsonObject vectors = JsonParser.parseString(java.nio.file.Files.readString(java.nio.file.Path.of(file)))
+                .getAsJsonObject();
+        JsonObject table = new JsonObject();
+        table.addProperty("version", 2);
+        table.add("tools", vectors.getAsJsonArray("tools"));
+        ToolCatalog catalog = ToolCatalog.load(new java.io.StringReader(table.toString()));
+        List<String> names = new ArrayList<>();
+        for (var tool : vectors.getAsJsonArray("tools")) names.add(tool.getAsJsonObject().get("name").getAsString());
+        int count = 0;
+        for (var element : vectors.getAsJsonArray("cases")) {
+            JsonObject vector = element.getAsJsonObject();
+            LocalPolicy policy = null;
+            for (var layerElement : vector.getAsJsonArray("layers")) {
+                JsonObject layer = layerElement.getAsJsonObject();
+                Set<String> tools = null;
+                if (!layer.get("tools").isJsonNull()) {
+                    tools = new java.util.TreeSet<>();
+                    for (var name : layer.getAsJsonArray("tools")) tools.add(name.getAsString());
+                }
+                List<String> patterns = new ArrayList<>();
+                if (!layer.get("packages").isJsonNull()) {
+                    for (var pattern : layer.getAsJsonArray("packages")) patterns.add(pattern.getAsString());
+                }
+                LocalPolicy one = LocalPolicy.of(layer.get("readOnly").getAsBoolean(), tools, patterns, false);
+                policy = policy == null ? one : policy.intersect(one);
+            }
+            List<String> expected = new ArrayList<>();
+            for (var name : vector.getAsJsonArray("allowed")) expected.add(name.getAsString());
+            List<String> actual = new ArrayList<>();
+            for (String name : names) {
+                if (policy.refusal(catalog, name) == null) actual.add(name);
+            }
+            check(actual.equals(expected), vector.get("name").getAsString() + ": expected " + expected + " got " + actual);
+            count++;
+        }
+        check(count > 50);
+    }
+
+    /** A synthetic version 2 table: no real tool is off by default yet. */
+    private static void unrestrictedListLeavesOutToolsThatAreOffByDefault() {
+        ToolCatalog table = ToolCatalog.load(new java.io.StringReader("{\"version\":2,\"tools\":["
+                + "{\"name\":\"t_read\",\"class\":\"read\",\"packageAware\":false,\"components\":[]},"
+                + "{\"name\":\"t_off\",\"class\":\"read\",\"packageAware\":false,\"components\":[],"
+                + "\"defaultEnabled\":false,\"risk\":\"high\"},"
+                + "{\"name\":\"t_comp\",\"class\":\"read\",\"packageAware\":false,\"components\":[\"t_off\"]}]}"));
+        LocalPolicy all = LocalPolicy.unrestricted();
+        check(all.refusal(table, "t_read") == null);
+        check(all.refusal(table, "t_off") != null);
+        // A composite that needs an off-by-default component is refused as well.
+        check(all.refusal(table, "t_comp") != null);
+        // Listed by name, the tool is allowed; an explicit list without it still refuses.
+        LocalPolicy listed = LocalPolicy.of(false, Set.of("t_off", "t_comp"), List.of(), false);
+        check(listed.refusal(table, "t_off") == null && listed.refusal(table, "t_comp") == null);
+        check(LocalPolicy.of(false, Set.of("t_read"), List.of(), false).refusal(table, "t_off") != null);
+        // Intersecting evaluates every layer: the unrestricted layer does not list the tool, so it stays off.
+        check(all.intersect(listed).refusal(table, "t_off") != null);
+        check(listed.intersect(listed).refusal(table, "t_off") == null);
+        // Read-only still applies to an explicitly listed tool.
+        check(LocalPolicy.of(true, Set.of("t_off"), List.of(), false).refusal(table, "t_off") == null);
     }
 
     private static void localReadOnlyBlocksAWriteTheRelayAllows(ToolCatalog catalog) {
@@ -288,6 +353,10 @@ public final class LocalPolicyRegression {
         } catch (java.io.IOException e) {
             throw new AssertionError("Cannot read " + path, e);
         }
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
     }
 
     private static void check(boolean condition) {

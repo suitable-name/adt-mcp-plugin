@@ -1,1 +1,4 @@
 /target
+
+# Claude agent work area (snapshots and test syncs)
+/.agent-work/

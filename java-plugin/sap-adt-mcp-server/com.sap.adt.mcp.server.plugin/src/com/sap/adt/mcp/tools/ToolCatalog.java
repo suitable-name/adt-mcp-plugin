@@ -21,7 +21,9 @@ import com.google.gson.JsonParser;
 
 /**
  * The shared tool table (resources/tools.json), the same file the relay embeds.
- * Lists every tool with its action class, package awareness and component actions.
+ * Lists every tool with its action class, package awareness and component actions. Version 2 adds the
+ * optional {@code defaultEnabled} (default true) and {@code risk} ({@code normal} or {@code high}, default
+ * {@code normal}) fields; version 1 tables stay readable.
  */
 public final class ToolCatalog {
 
@@ -34,7 +36,13 @@ public final class ToolCatalog {
         this.entries = entries;
     }
 
-    private record Entry(ToolClass toolClass, boolean packageAware, List<String> components) {
+    /** How much damage a tool can do. Informational; the permission editors mark {@link #HIGH} tools. */
+    public enum Risk {
+        NORMAL, HIGH
+    }
+
+    private record Entry(ToolClass toolClass, boolean packageAware, List<String> components,
+            boolean defaultEnabled, Risk risk) {
     }
 
     /** Loads the table bundled with the plugin; parsed once. */
@@ -67,7 +75,7 @@ public final class ToolCatalog {
         } catch (RuntimeException e) {
             throw new IllegalStateException("tools.json is not a valid JSON object", e);
         }
-        if (!root.has("version") || root.get("version").getAsInt() != 1) {
+        if (!root.has("version") || !supportedVersion(root.get("version").getAsInt())) {
             throw new IllegalStateException("tools.json has an unsupported version");
         }
         JsonArray tools = root.getAsJsonArray("tools");
@@ -84,8 +92,10 @@ public final class ToolCatalog {
             for (JsonElement component : tool.getAsJsonArray("components")) {
                 components.add(component.getAsString());
             }
+            boolean defaultEnabled = !tool.has("defaultEnabled") || tool.get("defaultEnabled").getAsBoolean();
+            Risk risk = parseRisk(name, tool.has("risk") ? tool.get("risk").getAsString() : "normal");
             Entry entry = new Entry(toolClass, tool.get("packageAware").getAsBoolean(),
-                    Collections.unmodifiableList(components));
+                    Collections.unmodifiableList(components), defaultEnabled, risk);
             if (entries.put(name, entry) != null) {
                 throw new IllegalStateException("tools.json: duplicate tool " + name);
             }
@@ -101,6 +111,18 @@ public final class ToolCatalog {
         return new ToolCatalog(Collections.unmodifiableMap(entries));
     }
 
+    private static boolean supportedVersion(int version) {
+        return version == 1 || version == 2;
+    }
+
+    private static Risk parseRisk(String tool, String value) {
+        return switch (value) {
+            case "normal" -> Risk.NORMAL;
+            case "high" -> Risk.HIGH;
+            default -> throw new IllegalStateException("tools.json: invalid risk for " + tool);
+        };
+    }
+
     public Optional<ToolClass> classOf(String tool) {
         return Optional.ofNullable(entries.get(tool)).map(Entry::toolClass);
     }
@@ -108,6 +130,20 @@ public final class ToolCatalog {
     public boolean packageAware(String tool) {
         Entry entry = entries.get(tool);
         return entry != null && entry.packageAware();
+    }
+
+    /**
+     * Whether an unrestricted tool list covers the tool. A tool that is off by default must be listed by name.
+     * Unknown tools are never enabled.
+     */
+    public boolean defaultEnabled(String tool) {
+        Entry entry = entries.get(tool);
+        return entry != null && entry.defaultEnabled();
+    }
+
+    /** The tool's risk, or empty for an unknown tool. */
+    public Optional<Risk> risk(String tool) {
+        return Optional.ofNullable(entries.get(tool)).map(Entry::risk);
     }
 
     public List<String> components(String tool) {

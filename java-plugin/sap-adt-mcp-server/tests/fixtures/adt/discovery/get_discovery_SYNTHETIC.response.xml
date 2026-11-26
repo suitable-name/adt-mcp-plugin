@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<app:service xmlns:app="http://www.w3.org/2007/app" xmlns:atom="http://www.w3.org/2005/Atom">
+  <app:workspace>
+    <atom:title>Object Repository</atom:title>
+    <app:collection href="/sap/bc/adt/oo/classes">
+      <atom:title>Classes</atom:title>
+      <app:accept>application/vnd.sap.adt.oo.classes.v4+xml</app:accept>
+      <atom:category term="classes" scheme="http://www.sap.com/adt/categories/oo"/>
+    </app:collection>
+    <app:collection href="/sap/bc/adt/programs/programs">
+      <atom:title>Programs</atom:title>
+      <app:accept>application/vnd.sap.adt.programs.programs.v2+xml</app:accept>
+    </app:collection>
+  </app:workspace>
+  <app:workspace>
+    <atom:title>Dictionary</atom:title>
+    <app:collection href="/sap/bc/adt/ddic/domains">
+      <atom:title>Domains</atom:title>
+      <app:accept>application/vnd.sap.adt.domains.v1+xml</app:accept>
+      <app:accept>application/vnd.sap.adt.domains.v2+xml</app:accept>
+    </app:collection>
+    <app:collection href="/sap/bc/adt/ddic/dataelements">
+      <atom:title>Data Elements</atom:title>
+      <app:accept>application/vnd.sap.adt.dataelements.v2+xml</app:accept>
+    </app:collection>
+    <app:collection href="/sap/bc/adt/ddic/tabletypes">
+      <atom:title>Table Types</atom:title>
+      <app:accept>application/vnd.sap.adt.tabletype.v1+xml</app:accept>
+    </app:collection>
+    <app:collection href="/sap/bc/adt/messageclass">
+      <atom:title>Message Classes</atom:title>
+      <app:accept>application/vnd.sap.adt.mc.messageclass+xml</app:accept>
+    </app:collection>
+    <app:collection href="/sap/bc/adt/aps/iam/suso">
+      <atom:title>Authorization Objects</atom:title>
+      <app:accept>application/vnd.sap.adt.blues.v1+xml</app:accept>
+    </app:collection>
+  </app:workspace>
+  <app:workspace>
+    <atom:title>Change and Transport System</atom:title>
+    <app:collection href="/sap/bc/adt/cts/transports">
+      <atom:title>Transport Requests</atom:title>
+      <app:accept>application/vnd.sap.adt.CreateCorrectionRequest.v2+xml</app:accept>
+      <app:accept>application/vnd.sap.adt.CreateCorrectionRequest.v1+xml</app:accept>
+    </app:collection>
+    <app:collection href="/sap/bc/adt/cts/transportrequests">
+      <atom:title>Transport Organizer</atom:title>
+      <app:accept>application/vnd.sap.adt.transportorganizer.v1+xml</app:accept>
+    </app:collection>
+    <app:collection href="/sap/bc/adt/cts/transportchecks">
+      <atom:title>Transport Checks</atom:title>
+      <app:accept>application/vnd.sap.as+xml; dataname=com.sap.adt.transport.service.checkData</app:accept>
+    </app:collection>
+  </app:workspace>
+</app:service>

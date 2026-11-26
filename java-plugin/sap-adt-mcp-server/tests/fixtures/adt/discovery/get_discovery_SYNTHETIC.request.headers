@@ -1,0 +1,3 @@
+Method: GET
+Path: /sap/bc/adt/discovery
+Accept: application/atomsvc+xml

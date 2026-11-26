@@ -1,5 +1,7 @@
 package com.sap.adt.mcp.tools;
 
+import java.util.List;
+
 import com.google.gson.JsonObject;
 
 /**
@@ -41,4 +43,13 @@ public interface McpTool {
      * @throws Exception if execution fails
      */
     String execute(JsonObject arguments) throws Exception;
+
+    /**
+     * ADT collection paths (for example {@code /sap/bc/adt/cts/transportrequests}) that must appear in the system's
+     * discovery document for this tool to be offered. Empty, the default, means the tool is always registered; the
+     * original tools rely on that. {@code ToolRegistry} applies the filter.
+     */
+    default List<String> requiredCollections() {
+        return List.of();
+    }
 }

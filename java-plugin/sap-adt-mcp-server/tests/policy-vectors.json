@@ -1,0 +1,2187 @@
+{
+ "description": "Policy agreement vectors shared by src/policy.rs (Rust) and LocalPolicyRegression (Java). Each case combines 1 or 2 permission layers over a synthetic version 2 tool table and lists the tools that must be allowed, in table order. A layer is the global rules or a desktop/endpoint profile; a null tool list means 'every default-enabled tool', an explicit list (also an empty one) names the enabled tools. A tool that is off by default must be listed in every layer.",
+ "tools": [
+  {
+   "name": "t_read",
+   "class": "read",
+   "packageAware": true,
+   "components": []
+  },
+  {
+   "name": "t_off",
+   "class": "read",
+   "packageAware": true,
+   "components": [],
+   "defaultEnabled": false,
+   "risk": "high"
+  },
+  {
+   "name": "t_exec",
+   "class": "execute",
+   "packageAware": false,
+   "components": []
+  },
+  {
+   "name": "t_write",
+   "class": "write",
+   "packageAware": true,
+   "components": []
+  },
+  {
+   "name": "t_off_write",
+   "class": "write",
+   "packageAware": true,
+   "components": [],
+   "defaultEnabled": false,
+   "risk": "high"
+  },
+  {
+   "name": "t_comp",
+   "class": "write",
+   "packageAware": true,
+   "components": [
+    "t_off"
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "name": "tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_exec",
+    "t_write"
+   ]
+  },
+  {
+   "name": "tools=null pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_write"
+   ]
+  },
+  {
+   "name": "tools=[]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[t_read] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off",
+    "t_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_off",
+    "t_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_off",
+    "t_exec",
+    "t_write",
+    "t_off_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_off",
+    "t_write",
+    "t_off_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "ro tools=null",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=null pkg=Z*",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=[]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=null / tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_exec",
+    "t_write"
+   ]
+  },
+  {
+   "name": "ro tools=null / tools=null",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=null / tools=[]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=null / tools=[]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=null / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=null / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=null / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=null / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=null / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_write"
+   ]
+  },
+  {
+   "name": "ro tools=null / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=null / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_exec",
+    "t_write"
+   ]
+  },
+  {
+   "name": "ro tools=null / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[] / tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[] / tools=null",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[] / tools=[]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[] / tools=[]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_read] / tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read] / tools=null",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[t_read] / tools=[]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_read] / tools=[]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_read] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[t_read] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_read] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_read] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_read] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_read] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[t_off] / tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_off] / tools=null",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_off] / tools=[]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_off] / tools=[]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_off] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_off] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_off] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp] / tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_write"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp] / tools=null",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp] / tools=[]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp] / tools=[]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off",
+    "t_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off,t_write,t_comp] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off",
+    "t_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "ro tools=[t_off,t_write,t_comp] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_exec",
+    "t_write"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=null",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_read]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read"
+   ]
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off",
+    "t_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_off,t_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off",
+      "t_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_off",
+    "t_exec",
+    "t_write",
+    "t_off_write",
+    "t_comp"
+   ]
+  },
+  {
+   "name": "ro tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp] / tools=[t_read,t_off,t_exec,t_write,t_off_write,t_comp]",
+   "layers": [
+    {
+     "readOnly": true,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_read",
+      "t_off",
+      "t_exec",
+      "t_write",
+      "t_off_write",
+      "t_comp"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=null pkg=Z* / tools=null",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": [
+      "Z*"
+     ]
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_write"
+   ]
+  },
+  {
+   "name": "tools=null / tools=null pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_read",
+    "t_write"
+   ]
+  },
+  {
+   "name": "tools=null pkg=Z* / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": [
+      "Z*"
+     ]
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=null / tools=[t_off] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": null,
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": []
+  },
+  {
+   "name": "tools=[t_off] pkg=Z* / tools=[t_off]",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  },
+  {
+   "name": "tools=[t_off] / tools=[t_off] pkg=Z*",
+   "layers": [
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": null
+    },
+    {
+     "readOnly": false,
+     "tools": [
+      "t_off"
+     ],
+     "packages": [
+      "Z*"
+     ]
+    }
+   ],
+   "allowed": [
+    "t_off"
+   ]
+  }
+ ]
+}

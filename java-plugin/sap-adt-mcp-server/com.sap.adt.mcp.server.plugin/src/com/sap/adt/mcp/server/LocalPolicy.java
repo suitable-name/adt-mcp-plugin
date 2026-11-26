@@ -1,6 +1,7 @@
 package com.sap.adt.mcp.server;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -19,7 +20,12 @@ public final class LocalPolicy {
     private static final LocalPolicy UNRESTRICTED = new LocalPolicy(false, null, List.of(), false);
 
     private final boolean readOnly;
-    /** Null means every tool. */
+    /**
+     * One entry per permission layer (as the Rust relay evaluates them): a null entry means every default-enabled tool
+     * and an explicit set lists the enabled tools. A tool that is off by default must be listed by name in every layer.
+     */
+    private final List<Set<String>> toolLayers;
+    /** For display and single-layer callers: null if no layer lists tools, else the tools every listing layer names. */
     private final Set<String> allowedTools;
     /** For display. After {@link #intersect} this is the union of every layer's patterns. */
     private final List<String> packagePatterns;
@@ -29,13 +35,23 @@ public final class LocalPolicy {
     private final boolean locked;
 
     private LocalPolicy(boolean readOnly, Set<String> allowedTools, List<String> packagePatterns, boolean locked) {
-        this(readOnly, allowedTools, locked,
+        this(readOnly, Collections.singletonList(allowedTools == null ? null : Set.copyOf(allowedTools)), locked,
                 packagePatterns.isEmpty() ? List.<List<String>>of() : List.of(List.copyOf(packagePatterns)));
     }
 
-    private LocalPolicy(boolean readOnly, Set<String> allowedTools, boolean locked, List<List<String>> layers) {
+    private LocalPolicy(boolean readOnly, List<Set<String>> toolLayers, boolean locked, List<List<String>> layers) {
         this.readOnly = readOnly;
-        this.allowedTools = allowedTools == null ? null : Set.copyOf(allowedTools);
+        this.toolLayers = Collections.unmodifiableList(new ArrayList<>(toolLayers));
+        Set<String> listed = null;
+        for (Set<String> layer : toolLayers) {
+            if (layer == null) continue;
+            if (listed == null) {
+                listed = new TreeSet<>(layer);
+            } else {
+                listed.retainAll(layer);
+            }
+        }
+        this.allowedTools = listed == null ? null : Set.copyOf(listed);
         this.layers = List.copyOf(layers);
         List<String> flat = new ArrayList<>();
         for (List<String> layer : layers) {
@@ -50,18 +66,12 @@ public final class LocalPolicy {
 
     /**
      * The stricter of this policy and {@code other}: read-only if either is, only tools both enable, and a target
-     * must match the patterns of both. A policy that cannot be read (see {@link #blocked}) stays blocked.
+     * must match the patterns of both. The tool lists stay separate layers, so a tool that is off by default must be
+     * listed in every layer, also in a layer that is otherwise unrestricted (as {@code Rules::permits} in the relay). A policy that cannot be read (see {@link #blocked}) stays blocked.
      */
     public LocalPolicy intersect(LocalPolicy other) {
-        Set<String> tools;
-        if (allowedTools == null) {
-            tools = other.allowedTools;
-        } else if (other.allowedTools == null) {
-            tools = allowedTools;
-        } else {
-            tools = new TreeSet<>(allowedTools);
-            tools.retainAll(other.allowedTools);
-        }
+        List<Set<String>> tools = new ArrayList<>(toolLayers);
+        tools.addAll(other.toolLayers);
         List<List<String>> both = new ArrayList<>(layers);
         both.addAll(other.layers);
         return new LocalPolicy(readOnly || other.readOnly, tools, locked || other.locked, both);
@@ -72,7 +82,7 @@ public final class LocalPolicy {
     }
 
     /**
-     * @param allowedTools the enabled tool names, or null for all tools
+     * @param allowedTools the enabled tool names, or null for all default-enabled tools
      * @param packagePatterns normalised patterns (see {@link #parsePatterns}); empty for no restriction
      * @throws IllegalArgumentException if a pattern is invalid or there are too many
      */
@@ -111,7 +121,10 @@ public final class LocalPolicy {
         return readOnly;
     }
 
-    /** The enabled tool names, or null when every tool is allowed. */
+    /**
+     * The enabled tool names, or null when no layer restricts the tools. For a combined policy this is the
+     * intersection of the layers that list tools; {@link #refusal} still evaluates every layer on its own.
+     */
     public Set<String> allowedTools() {
         return allowedTools;
     }
@@ -147,7 +160,12 @@ public final class LocalPolicy {
 
     private String refusalOf(ToolCatalog catalog, String tool, ToolClass toolClass) {
         if (readOnly && toolClass != ToolClass.READ) return "this Eclipse allows read-only tools only";
-        if (allowedTools != null && !allowedTools.contains(tool)) return "the tool is not enabled in the permissions";
+        for (Set<String> layer : toolLayers) {
+            if (layer != null && !layer.contains(tool)) return "the tool is not enabled in the permissions";
+            if (layer == null && !catalog.defaultEnabled(tool)) {
+                return "the tool is off by default and not enabled in the permissions";
+            }
+        }
         if (!layers.isEmpty() && !catalog.packageAware(tool)) {
             return "the tool cannot be limited to the local package patterns";
         }

@@ -44,8 +44,11 @@ public final class DesktopPermissionsDialog extends Dialog {
         }
     }
 
-    private final String desktopLabel;
-    private final String shortFingerprint;
+    private final String title;
+    private final String intro;
+    private final String resetLabel;
+    /** The Local endpoint profile has no "unset" state that means "no restriction", so it always saves what is shown. */
+    private final boolean alwaysExplicit;
     private final Values initial;
     private Button readOnly;
     private Button allTools;
@@ -54,10 +57,61 @@ public final class DesktopPermissionsDialog extends Dialog {
     private Values result;
 
     DesktopPermissionsDialog(Shell parent, String desktopLabel, String shortFingerprint, Values initial) {
+        this(parent, "Permissions for " + desktopLabel,
+                desktopLabel + " (key " + shortFingerprint + "). These settings apply in addition to the global "
+                        + "permissions and can only restrict further. A setting left at its default is the same as global.",
+                "Same as global", false, initial);
+    }
+
+    private DesktopPermissionsDialog(Shell parent, String title, String intro, String resetLabel,
+            boolean alwaysExplicit, Values initial) {
         super(parent);
-        this.desktopLabel = desktopLabel;
-        this.shortFingerprint = shortFingerprint;
+        this.title = title;
+        this.intro = intro;
+        this.resetLabel = resetLabel;
+        this.alwaysExplicit = alwaysExplicit;
         this.initial = initial;
+    }
+
+    /**
+     * Opens the dialog for the Local endpoint (Local mode) and saves the choice at once. The profile applies in
+     * addition to the global permissions. A profile that was never saved is read-only (D5), so write tools must be
+     * switched on here on purpose.
+     *
+     * @return true if new permissions were saved
+     */
+    public static boolean editLocalEndpoint(Shell parent) {
+        String title = "Permissions for the local endpoint";
+        if (LocalPolicyStore.locked()) {
+            MessageDialog.openInformation(parent, title,
+                    "The permissions are locked by your administrator and cannot be changed here.");
+            return false;
+        }
+        LocalPolicy current = LocalPolicyStore.loadLocalProfile();
+        Values start = new Values(false, current.readOnly(), current.allowedTools(), current.packagePatterns());
+        DesktopPermissionsDialog dialog = new DesktopPermissionsDialog(parent, title,
+                "Claude Code reaches this Eclipse through the local endpoint. These settings apply in addition to the "
+                        + "global permissions (Preferences > MCP Relay) and can only restrict further. Until you save "
+                        + "them, the local endpoint is read-only.",
+                "Reset to read-only", true, start);
+        if (dialog.open() != OK || dialog.result() == null) return false;
+        Values chosen = dialog.result();
+        try {
+            if (chosen.sameAsGlobal()) {
+                LocalPolicyStore.resetLocalProfile();
+            } else {
+                LocalPolicyStore.saveLocalProfile(chosen.readOnly(), chosen.tools(), chosen.patterns());
+            }
+            return true;
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            MessageDialog.openError(parent, title, "The permissions could not be saved.");
+            return false;
+        }
+    }
+
+    /** One line for the view: what the local endpoint may do, global permissions included. */
+    public static String localSummary() {
+        return LocalPolicyStore.effectiveLocal().summary().replaceFirst("^Local permissions", "Local endpoint");
     }
 
     /**
@@ -107,25 +161,24 @@ public final class DesktopPermissionsDialog extends Dialog {
     @Override
     protected void configureShell(Shell shell) {
         super.configureShell(shell);
-        shell.setText("Permissions for " + desktopLabel);
+        shell.setText(title);
     }
 
     @Override
     protected Control createDialogArea(Composite parent) {
         Composite area = (Composite) super.createDialogArea(parent);
-        Label intro = new Label(area, SWT.WRAP);
-        intro.setText(desktopLabel + " (key " + shortFingerprint + "). These settings apply in addition to the global "
-                + "permissions and can only restrict further. A setting left at its default is the same as global.");
+        Label introLabel = new Label(area, SWT.WRAP);
+        introLabel.setText(intro);
         GridData introData = new GridData(SWT.FILL, SWT.CENTER, true, false);
         introData.widthHint = 420;
-        intro.setLayoutData(introData);
+        introLabel.setLayoutData(introData);
 
         readOnly = new Button(area, SWT.CHECK);
-        readOnly.setText("Read-only for this desktop");
+        readOnly.setText(alwaysExplicit ? "Read-only: allow only tools that read from SAP" : "Read-only for this desktop");
         readOnly.setSelection(initial.readOnly());
 
         allTools = new Button(area, SWT.CHECK);
-        allTools.setText("Allow all tools (that the global permissions allow)");
+        allTools.setText(ToolLabels.ALL_TOOLS_LABEL + " (that the global permissions allow)");
         allTools.setSelection(initial.tools() == null);
         allTools.addListener(SWT.Selection, event -> tools.setEnabled(!allTools.getSelection()));
 
@@ -133,10 +186,12 @@ public final class DesktopPermissionsDialog extends Dialog {
         GridData toolData = new GridData(SWT.FILL, SWT.FILL, true, true);
         toolData.heightHint = 160;
         tools.setLayoutData(toolData);
-        for (String name : new TreeSet<>(ToolCatalog.bundled().names())) {
+        ToolCatalog catalog = ToolCatalog.bundled();
+        for (String name : new TreeSet<>(catalog.names())) {
             TableItem item = new TableItem(tools, SWT.NONE);
-            item.setText(name);
-            item.setChecked(initial.tools() == null || initial.tools().contains(name));
+            item.setText(ToolLabels.label(catalog, name));
+            item.setData(name);
+            item.setChecked(ToolLabels.checked(catalog, initial.tools(), name));
         }
         tools.setEnabled(initial.tools() != null);
 
@@ -152,7 +207,7 @@ public final class DesktopPermissionsDialog extends Dialog {
 
     @Override
     protected void createButtonsForButtonBar(Composite parent) {
-        createButton(parent, SAME_AS_GLOBAL_ID, "Same as global", false);
+        createButton(parent, SAME_AS_GLOBAL_ID, resetLabel, false);
         createButton(parent, IDialogConstants.OK_ID, IDialogConstants.OK_LABEL, true);
         createButton(parent, IDialogConstants.CANCEL_ID, IDialogConstants.CANCEL_LABEL, false);
     }
@@ -181,10 +236,10 @@ public final class DesktopPermissionsDialog extends Dialog {
         if (!allTools.getSelection()) {
             selected = new LinkedHashSet<>();
             for (TableItem item : tools.getItems()) {
-                if (item.getChecked()) selected.add(item.getText());
+                if (item.getChecked()) selected.add((String) item.getData());
             }
         }
-        boolean none = !readOnly.getSelection() && selected == null && parsed.isEmpty();
+        boolean none = !alwaysExplicit && !readOnly.getSelection() && selected == null && parsed.isEmpty();
         result = none ? Values.same() : new Values(false, readOnly.getSelection(), selected, parsed);
         super.okPressed();
     }

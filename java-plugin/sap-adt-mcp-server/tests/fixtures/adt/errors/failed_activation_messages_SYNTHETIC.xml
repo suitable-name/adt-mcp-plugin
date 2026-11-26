@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<chkl:messages xmlns:chkl="http://www.sap.com/abapxml/checklist">
+  <msg type="E" line="12" href="/sap/bc/adt/oo/classes/zcl_demo/source/main#start=12,4">
+    <shortText>Field "LV_MISSING" is unknown.</shortText>
+  </msg>
+  <msg type="W" line="20">
+    <shortText>Variable "LV_UNUSED" is not used.</shortText>
+  </msg>
+</chkl:messages>

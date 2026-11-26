@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doma:domain xmlns:doma="http://www.sap.com/dictionary/domain" xmlns:adtcore="http://www.sap.com/adt/core" xmlns:atom="http://www.w3.org/2005/Atom" adtcore:name="ZDOM_TEST" adtcore:type="DOMA/DD" adtcore:description="Synthetic test domain" adtcore:language="EN" adtcore:masterLanguage="EN" adtcore:responsible="DEVELOPER">
+  <atom:link href="source/main" rel="http://www.sap.com/adt/relations/source" type="text/plain"/>
+  <adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/%24tmp" adtcore:type="DEVC/K" adtcore:name="$TMP"/>
+  <doma:content>
+    <doma:typeInformation>
+      <doma:datatype>CHAR</doma:datatype>
+      <doma:length>000010</doma:length>
+      <doma:decimals>000000</doma:decimals>
+    </doma:typeInformation>
+    <doma:outputInformation>
+      <doma:length>000010</doma:length>
+      <doma:style>00</doma:style>
+      <doma:conversionExit/>
+      <doma:signExists>false</doma:signExists>
+      <doma:lowercase>false</doma:lowercase>
+    </doma:outputInformation>
+    <doma:valueInformation>
+      <doma:valueTableRef/>
+      <doma:appendExists>false</doma:appendExists>
+      <doma:fixValues>
+        <doma:fixValue>
+          <doma:position>0001</doma:position>
+          <doma:low>A</doma:low>
+          <doma:high/>
+          <doma:text>Alpha</doma:text>
+        </doma:fixValue>
+        <doma:fixValue>
+          <doma:position>0002</doma:position>
+          <doma:low>B</doma:low>
+          <doma:high/>
+          <doma:text>Beta</doma:text>
+        </doma:fixValue>
+      </doma:fixValues>
+    </doma:valueInformation>
+  </doma:content>
+  <vendor:futureExtension xmlns:vendor="urn:example:vendor" vendor:flag="keep">must survive a round trip</vendor:futureExtension>
+</doma:domain>

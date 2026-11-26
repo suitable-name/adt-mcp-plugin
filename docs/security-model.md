@@ -56,6 +56,47 @@ Object names, package names, source, SQL text, arguments and results are not in 
 
 The relay can still word its own refusals, so on an encrypted stream the desktop client passes on only the fixed texts the relay is known to send (`tunnel_proto::close` and `tunnel_proto::deny`). Any other close or denial text is replaced by a generic message before the MCP application sees it, so a compromised relay cannot put instructions of its own in front of the model. When the relay closes a stream before a request was sent, the client also says that the tool did not run.
 
+## Local mode
+
+In Local mode the plugin serves MCP itself on `http://127.0.0.1:<port>/mcp` (default port 47827) and Claude Code connects directly. There is no relay, no envelope, no pairing and no relay rule layer. The permissions of this Eclipse and the bearer token are the only barriers between a local process and SAP, so both are strict. Local mode and Relay mode are exclusive; Relay mode is unchanged.
+
+| Threat | Measure | Remaining risk |
+| --- | --- | --- |
+| A web page calls the endpoint (DNS rebinding, cross-site request) | `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (403). Any request with an `Origin` header gets 403. `Content-Type` must be `application/json` (415), which blocks `text/plain` form posts. The token is required. No CORS headers are sent and `OPTIONS` gets 405 | None known |
+| Token switched off (`local.requireToken=false`) | Browsers stay blocked by the `Host` check, the `Origin` refusal and the JSON content type, none of which depends on the token. Loopback only. The Local endpoint permissions still apply. The administrator can force the token on with `permissions.locked=true` | Any local process or any other user of this machine can call the endpoint with your SAP session and no secret. Use it only on a single-user machine. The wrong-token limit is not used while the token is off |
+| Another machine on the network | The server binds the loopback address only | None |
+| Another OS user on the same machine (terminal server, shared build host) | Loopback only and the token is required | A user who can read your Eclipse secure storage or your `~/.claude.json` |
+| Another process of the same user | The token is in Eclipse secure storage and the plugin writes no token file | Out of scope, as for malware running as the same user. Such a process can read `~/.claude.json` |
+| A local process guesses the token | 32 random bytes from `SecureRandom`, compared in constant time. After 20 wrong tokens in a minute, further wrong tokens get 429 for 60 seconds | None. The limit counts only wrong tokens: a request with the correct token is always served, so another process cannot lock Claude Code out |
+| The token leaks (shell history, clipboard, screenshot, shared `.mcp.json`) | **New token** invalidates the old one at once. For a shared project file use `${SAP_ADT_TOKEN}` instead of the literal token | The copied command contains the token while it is in the clipboard and in your shell history |
+| Claude Code or the model does more than intended | The Local endpoint profile starts **read-only**. It applies together with the global permissions (**Preferences → MCP Relay**), and the stricter side wins. Package patterns, the tool list and high-risk tools that are off by default apply as in Relay mode | Whatever the allowed tools and the SAP user's own authorizations permit |
+| Local mode is not wanted on a managed workstation | An administrator sets `local.allowed=false` and `permissions.locked=true` in `plugin_customization.ini`. The view then shows Relay mode and the endpoint cannot start | None |
+
+The request checks run in this order, before any JSON is parsed: path (exactly `/mcp`, else 404), method (`POST` only, else 405), `Host`, `Origin`, token (only while `local.requireToken` is on; 401 without a `WWW-Authenticate` header, so Claude Code does not start an OAuth flow; skipped, with any `Authorization` header ignored, when the token is off), `Content-Type`, then the body size (4 MiB, else 413). `LocalEndpointRegression` covers each check.
+
+**The token.** The setting `local.requireToken` (default `true`, lockable like `local.allowed`) is read on every request. Only the value `false` turns the token off; anything unparsable counts as `true`. While it is off the token stays in secure storage unchanged and is not regenerated. The plugin creates it on first use and stores it in Eclipse secure storage as the blob `local-token`, scoped to the workspace. It is never written to the log or the output area. **Show token** and **Copy Claude Code command** are the only ways it leaves secure storage. Claude Code stores the header in plain text: with `claude mcp add --scope user` it is in `~/.claude.json`. Treat that file like a password file and rotate the token when it leaks.
+
+**What stays local.** The endpoint is available while the view is open, the endpoint is started and the selected ADT project is logged on. It stops when the project closes or loses its login, when you switch to Relay mode and when the view is closed. SAP calls run one at a time with the SAP user of that project. The call log in the view holds tool name, result class and duration, never arguments or results.
+
+The endpoint does not use TLS, because it never leaves the machine. Anything that can read loopback traffic on this machine can read the token, which is the same "attacker on the machine" case that is out of scope.
+
+## SAP error detail
+
+A failed tool call can return SAP's own error text. Two settings decide how much of it leaves the plugin: `errors.detail` for Local mode and encrypted streams, and `errors.detail.unencrypted` for legacy (unencrypted) relay calls. Both take `none`, `sap` or `full`.
+
+| Value | The error result carries | Default |
+| --- | --- | --- |
+| `none` | The fixed text "The SAP tool failed. Its outcome is unknown. Check SAP before retrying." Nothing from SAP | `errors.detail.unencrypted`: legacy (unencrypted) relay calls, because the relay can read them |
+| `sap` | SAP's message, the exception type, the T100 message key (class, number, variables), the HTTP status, and `outcome` (`not_changed`, `unknown` or `restored`) with a short hint written by the plugin | `errors.detail`: encrypted streams from paired desktops, and the local endpoint |
+| `full` | `sap`, plus a short stripped excerpt (first 1,000 characters) of an answer that is not an ADT error, such as an HTML page from the ICM | Nowhere; opt-in |
+
+- The setting is read on every call. It is stored with the other `permissions.*` values in the instance preferences, an administrator can preset it, and `permissions.locked=true` makes the administrator value the only one. An unknown value counts as `none`.
+- `errors.detail` (default `sap`) governs Local mode and encrypted streams only. Legacy (unencrypted) relay calls read `errors.detail.unencrypted` (default `none`) and ignore `errors.detail`, so raising one never reveals SAP error text to the relay on unencrypted calls. Raise `errors.detail.unencrypted` only if you accept that the relay can read these texts; the preference page says so next to the control. Both keys are locked by `permissions.locked=true`. With `relay.allowUnencrypted=false` the second one has no effect.
+- Text from SAP is stripped of control characters, and a whole error text stays within 4 KiB. The request path is never included, because queries can carry a lock handle.
+- Schema errors and policy refusals keep their own fixed texts at every level. An argument error raised by a tool's own validation (for example an invalid object name) returns its message at `sap` and `full` (source `plugin`, outcome `not_changed`, control characters stripped, at most 300 characters), and the fixed text at `none`.
+- Check and activation messages are tool results, not errors, and are returned at every level.
+- The preference page shows both settings, and the view's policy line shows both, for example "SAP error detail: sap (unencrypted relay calls: none)".
+
 ## Out of scope
 
 - Hiding metadata and traffic analysis.
@@ -76,7 +117,10 @@ The relay can still word its own refusals, so on an encrypted stream the desktop
 | Pinned Eclipse keys | Client profile: `peers.json` | One pin per paired endpoint |
 | Eclipse inner identity key (ECDSA P-256) | Eclipse secure storage, scoped to the workspace | Blob `innerKey` |
 | Pinned desktop keys | Eclipse secure storage, scoped to the workspace | Blob `innerPins`; keyed by the desktop's inner-key fingerprint |
-| Local permissions and the plugin switch | Eclipse instance-scope preferences; administrator presets in `plugin_customization.ini` | Keys: `permissions.readOnly`, `permissions.allowedTools`, `permissions.packagePatterns`, `permissions.locked`, `relay.allowUnencrypted` |
+| Local permissions and the plugin switch | Eclipse instance-scope preferences; administrator presets in `plugin_customization.ini` | Keys: `permissions.readOnly`, `permissions.allowedTools`, `permissions.packagePatterns`, `permissions.locked`, `relay.allowUnencrypted`. Per paired desktop: `permissions.desktop.<key fingerprint>.<readOnly\|allowedTools\|packagePatterns>` |
+| Error detail | Same preferences | Keys `errors.detail` (Local mode and encrypted streams; unset means `sap`) and `errors.detail.unencrypted` (legacy relay calls; unset means `none`), each `none`, `sap` or `full` |
+| Local mode settings | Same preferences | `local.allowed` (default `true`; lockable), `mode` (`relay` or `local`), `local.port` (default 47827), `local.autoStart` (default `false`), `local.requireToken` (default `true`; lockable; only `false` turns the token off). The Local endpoint profile uses `permissions.desktop.local.readOnly`, `.allowedTools` and `.packagePatterns`; unset, it is read-only |
+| Local endpoint token | Eclipse secure storage, scoped to the workspace | Blob `local-token`, kept while `local.requireToken` is off. Claude Code keeps its own copy in plain text, in `~/.claude.json` for `--scope user` |
 
 The pin is the SHA-256 of the key's SubjectPublicKeyInfo, not of a certificate. The relay's CA plays no role in the inner session.
 
@@ -84,11 +128,16 @@ Administrator preset example:
 
 ```properties
 com.sap.adt.mcp.server.plugin/relay.allowUnencrypted=false
+com.sap.adt.mcp.server.plugin/errors.detail=none
+com.sap.adt.mcp.server.plugin/local.allowed=false
 com.sap.adt.mcp.server.plugin/permissions.locked=true
 ```
 
+This preset keeps unencrypted relay calls off, hides SAP error text from every path and forbids Local mode. To allow Local mode but keep it read-only, leave `local.allowed` out and set `permissions.desktop.local.readOnly=true` with the lock.
+
 ## Rotate and revoke
 
+- **Rotate the Local mode token.** Click **New token** in the SAP ADT Relay view, then run the copied Claude Code command again (`claude mcp remove sap-adt` first if the name is taken). The old token stops working at once.
 - **Unpair a desktop.** On the desktop run `sap-adt-mcp-client unpair --profile <dir> --endpoint <id-or-label>`, and remove the desktop in Eclipse's MCP view (this also removes its per-desktop permissions). Do both: either side alone stops the encrypted path, but a stale pin on the other side stays.
 - **Remove a pin.** Removing the Eclipse's pin in the client or the desktop's pin in the plugin ends trust for that key. Pair again to create a fresh one.
 - **Replace a lost or copied profile.** Revoke the old certificate in the relay's **Clients** tab, enroll a new profile, and pair again. Copying a profile copies its identity and its pins.

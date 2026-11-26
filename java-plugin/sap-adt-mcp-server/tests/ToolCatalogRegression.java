@@ -65,6 +65,29 @@ public final class ToolCatalogRegression {
         check(catalog.classOf("sap_unknown").isEmpty() && !catalog.packageAware("sap_unknown")
                 && catalog.components("sap_unknown").isEmpty(), "Unknown tools must not be listed.");
 
+        // Version 1 tables stay readable (defaults apply); version 2 carries the new fields.
+        for (String name : catalog.names()) {
+            check(catalog.defaultEnabled(name) && catalog.risk(name).orElseThrow() == ToolCatalog.Risk.NORMAL,
+                    "No current tool is off by default or high risk: " + name);
+        }
+        check(!catalog.defaultEnabled("sap_unknown") && catalog.risk("sap_unknown").isEmpty(),
+                "Unknown tools are not enabled by default.");
+        String entry = "{\"name\":\"t\",\"class\":\"write\",\"packageAware\":true,\"components\":[]";
+        ToolCatalog v1 = ToolCatalog.load(new java.io.StringReader("{\"version\":1,\"tools\":[" + entry + "}]}"));
+        check(v1.defaultEnabled("t") && v1.risk("t").orElseThrow() == ToolCatalog.Risk.NORMAL, "Version 1 defaults.");
+        ToolCatalog v2 = ToolCatalog.load(new java.io.StringReader("{\"version\":2,\"tools\":[" + entry
+                + ",\"defaultEnabled\":false,\"risk\":\"high\"}]}"));
+        check(!v2.defaultEnabled("t") && v2.risk("t").orElseThrow() == ToolCatalog.Risk.HIGH, "Version 2 fields.");
+        for (String bad : List.of("{\"version\":3,\"tools\":[]}",
+                "{\"version\":2,\"tools\":[" + entry + ",\"risk\":\"extreme\"}]}")) {
+            try {
+                ToolCatalog.load(new java.io.StringReader(bad));
+                throw new AssertionError("Accepted: " + bad);
+            } catch (IllegalStateException rejected) {
+                // Expected.
+            }
+        }
+
         // verify() rejects a tool whose class differs or that is not listed, naming the tool.
         McpTool wrongClass = new Relabelled(new GetSourceTool(null), "sap_get_source", ToolClass.WRITE);
         rejects(catalog, wrongClass, "sap_get_source");

@@ -8,7 +8,8 @@ One relay can serve multiple Eclipse workspaces. Each user enrolls a desktop pro
 | --- | --- |
 | Installing or operating the relay | [Operator manual](docs/operator-manual.md) |
 | Installing the Eclipse feature or hosting its update site | [Eclipse update site guide](docs/eclipse-update-site.md) |
-| Modifying the Rust server, desktop client, or Eclipse plugin | [Developer guide](docs/developer-guide.md) and [implementation rules](IMPLEMENTATION.md) |
+| Modifying the Rust server, desktop client, or Eclipse plugin | [Developer guide](docs/developer-guide.md) (includes the working rules) |
+| Using Claude Code directly with one Eclipse, without a relay | [Local mode](#local-mode) |
 | Accepting a build or diagnosing a failed connection | [Verification and troubleshooting](docs/verification.md) |
 
 ```text
@@ -16,6 +17,46 @@ Desktop MCP host ──stdio──► portable Rust client ──HTTPS + mTLS─
                                                                   ▲
 SAP system ◄──HTTPS── Eclipse workspace ─────outbound WSS + mTLS───┘
 ```
+
+## Local Mode
+
+Local mode is a second way to use the plugin, next to the relay. The plugin serves MCP itself at `http://127.0.0.1:<port>/mcp` inside Eclipse, and Claude Code connects to it directly. No relay, enrollment, pairing or desktop client is involved. The endpoint listens on the loopback address only and requires a bearer token by default (you can switch that off, see below).
+
+```text
+Claude Code ──HTTP, 127.0.0.1 + bearer token──► Eclipse workspace (local endpoint) ──HTTPS──► SAP system
+```
+
+The two modes are exclusive. Relay mode is unchanged: the controls, the relay protocol, the pairing and the permissions work as described elsewhere in this file. Both modes use the same tools and the same ADT project connection.
+
+1. Open **Window → Show View → Other → SAP ADT MCP → SAP ADT Relay**. Choose **Local** in the **Mode** selector at the top. A workspace with a relay profile opens in Relay mode and a fresh workspace opens in Local mode. Switching stops the other side first (it disconnects the relay, or stops the endpoint). The view remembers the mode.
+2. Click **Select ABAP Project** and choose the project, as in Relay mode. ADT asks for its normal login if needed.
+3. Click **Start Local Endpoint**. The status line reads "Listening on http://127.0.0.1:47827/mcp · SAP user <name>". The button becomes **Stop Local Endpoint**. The endpoint also stops when the project is closed or loses its login.
+4. Click **Copy Claude Code command** and run it in a terminal. It contains the token, so do not share it or paste it into a ticket:
+
+```powershell
+claude mcp add --scope user --transport http sap-adt http://127.0.0.1:47827/mcp --header "Authorization: Bearer <token>"
+```
+
+Claude Code keeps the header, and so the token, as plain text in `~/.claude.json`. For a project file such as `.mcp.json`, reference an environment variable instead of the token: `"Authorization": "Bearer ${SAP_ADT_TOKEN}"`.
+
+**Turning the token off.** On a single-user machine you can run without a token. Untick **Require a bearer token for the local endpoint** in **Preferences → MCP Relay → Local mode** (the preference is `local.requireToken`, default `true`). The change applies to the next request without restarting the endpoint. The status line then reads "Listening on http://127.0.0.1:47827/mcp · no token · SAP user <name>", **Show token**, **Copy token** and **New token** are disabled, and **Copy Claude Code command** copies the command without the header:
+
+```powershell
+claude mcp add --scope user --transport http sap-adt http://127.0.0.1:47827/mcp
+```
+
+Without a token, any program or any user on this computer can call SAP through this endpoint with your SAP session, within the Local endpoint permissions. Web pages are still blocked, because the `Host`, `Origin` and `Content-Type` checks stay on. The stored token is kept, so ticking the box again reuses it. An administrator can force the setting with `permissions.locked=true`, see the [operator manual](docs/operator-manual.md#administrator-presets).
+
+| Control | What it does |
+| --- | --- |
+| **Show token** / **Hide token**, **Copy token** | Shows the token masked or in clear, or copies it. The token is never written to the output area or the log |
+| **New token** | After a confirmation, replaces the token. The old one stops working at once, so run the copied command again (`claude mcp remove sap-adt` first if the name is taken) |
+| **Local Permissions...** | The permissions of the local endpoint. They start read-only. Turn read-only off, pick tools or set package patterns here. They apply together with the global permissions in **Preferences → MCP Relay**, and the stricter side wins. A saved change applies to the next call |
+| **Recent calls** | Prints the last 20 calls (tool, result, duration) to the output area. Arguments and results are never shown |
+
+The port is set in **Preferences → MCP Relay → Local mode** (default 47827, range 1024 to 65535). A change applies the next time the endpoint starts. If the port is in use, for example by a second Eclipse, the start fails with a message that names the port; the plugin never picks another one, because Claude Code has the URL registered. The same page has **Allow Local mode**, an option to start the endpoint when the view opens with a valid project, and **Local Endpoint Permissions...**.
+
+Failed tool calls return SAP's own message to Claude Code (text, message key, HTTP status and whether anything changed). That is the default in Local mode and on end-to-end encrypted streams; the `errors.detail` setting can reduce it. Legacy (unencrypted) relay calls, which the relay can read, stay at the fixed text unless you raise the separate `errors.detail.unencrypted` setting. An administrator can forbid Local mode. See the [security model](docs/security-model.md#local-mode) and the [operator manual](docs/operator-manual.md#administrator-presets).
 
 ## Build
 
@@ -189,4 +230,4 @@ Run formatting last, after the checks and manual verification.
 cargo +nightly fmt --all
 ```
 
-See the [implementation guide](IMPLEMENTATION.md) for repository working rules.
+See the [developer guide](docs/developer-guide.md) for repository working rules.

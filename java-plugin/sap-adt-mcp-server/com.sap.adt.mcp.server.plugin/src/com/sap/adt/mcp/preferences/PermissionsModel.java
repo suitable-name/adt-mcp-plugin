@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
+import com.sap.adt.mcp.server.ErrorDetail;
 import com.sap.adt.mcp.server.LocalPolicy;
 
 /**
@@ -27,6 +28,29 @@ public final class PermissionsModel {
      * relay. "true" (the default in this version) or "false". Lockable with {@link #KEY_LOCKED}.
      */
     public static final String KEY_ALLOW_UNENCRYPTED = "relay.allowUnencrypted";
+    /**
+     * How much of a SAP error a tool result carries in Local mode and on encrypted streams: "none", "sap" or "full"
+     * (see {@link ErrorDetail}). Unset means "sap". Lockable with {@link #KEY_LOCKED}. Legacy (unencrypted) relay
+     * calls are not affected: see {@link #KEY_ERROR_DETAIL_UNENCRYPTED}.
+     */
+    public static final String KEY_ERROR_DETAIL = "errors.detail";
+    /**
+     * The same levels for legacy (unencrypted) relay calls, whose content the relay can read. Unset means "none".
+     * Lockable with {@link #KEY_LOCKED}.
+     */
+    public static final String KEY_ERROR_DETAIL_UNENCRYPTED = "errors.detail.unencrypted";
+    /**
+     * Whether Local mode (the local MCP endpoint) may be used: "true" (the default) or "false". With
+     * {@link #KEY_LOCKED} an administrator can forbid it.
+     */
+    public static final String KEY_LOCAL_ALLOWED = "local.allowed";
+    /**
+     * Whether the local endpoint demands a bearer token: "true" (the default) or "false". Lockable with
+     * {@link #KEY_LOCKED} exactly like {@link #KEY_LOCAL_ALLOWED}. Anything but "false" counts as true.
+     */
+    public static final String KEY_LOCAL_REQUIRE_TOKEN = "local.requireToken";
+    /** The key segment of the Local endpoint profile. A desktop key fingerprint is hex, so it can never equal this. */
+    public static final String LOCAL_PROFILE = "local";
 
     /** Where the values come from. A null result means the key is not set in that layer. */
     public interface Backend {
@@ -48,16 +72,20 @@ public final class PermissionsModel {
     private final String readOnlyKey;
     private final String toolsKey;
     private final String patternsKey;
+    /** What an unset read-only value means: false for the global permissions, true for the Local endpoint profile. */
+    private final boolean readOnlyDefault;
 
     public PermissionsModel(Backend backend) {
-        this(backend, KEY_READ_ONLY, KEY_ALLOWED_TOOLS, KEY_PACKAGE_PATTERNS);
+        this(backend, KEY_READ_ONLY, KEY_ALLOWED_TOOLS, KEY_PACKAGE_PATTERNS, false);
     }
 
-    private PermissionsModel(Backend backend, String readOnlyKey, String toolsKey, String patternsKey) {
+    private PermissionsModel(Backend backend, String readOnlyKey, String toolsKey, String patternsKey,
+            boolean readOnlyDefault) {
         this.backend = backend;
         this.readOnlyKey = readOnlyKey;
         this.toolsKey = toolsKey;
         this.patternsKey = patternsKey;
+        this.readOnlyDefault = readOnlyDefault;
     }
 
     /**
@@ -74,7 +102,69 @@ public final class PermissionsModel {
             throw new IllegalArgumentException("Invalid desktop key fingerprint.");
         }
         String prefix = DESKTOP_PREFIX + keyFingerprint + ".";
-        return new PermissionsModel(backend, prefix + "readOnly", prefix + "allowedTools", prefix + "packagePatterns");
+        return new PermissionsModel(backend, prefix + "readOnly", prefix + "allowedTools", prefix + "packagePatterns",
+                false);
+    }
+
+    /**
+     * The same three settings for the Local endpoint (Local mode), keyed {@code local} like a desktop. Unlike a
+     * desktop, a profile that was never saved is read-only (D5): Local mode has no relay rule layer above it, so
+     * writes must be switched on deliberately. The lock flag stays the global {@link #KEY_LOCKED}.
+     */
+    public PermissionsModel forLocalEndpoint() {
+        String prefix = DESKTOP_PREFIX + LOCAL_PROFILE + ".";
+        return new PermissionsModel(backend, prefix + "readOnly", prefix + "allowedTools", prefix + "packagePatterns",
+                true);
+    }
+
+    /**
+     * The policy for a call on the local endpoint: the global permissions combined with the Local endpoint profile.
+     * Unreadable values refuse everything.
+     */
+    public LocalPolicy effectiveLocal() {
+        LocalPolicy global = load();
+        try {
+            return global.intersect(forLocalEndpoint().load());
+        } catch (RuntimeException e) {
+            return LocalPolicy.blocked(global.locked());
+        }
+    }
+
+    /**
+     * Whether Local mode may be used. Unset means true. When the permissions are locked the value comes from the
+     * administrator layers only. A value other than "true" or "false", or an unreadable store, counts as false.
+     */
+    public boolean localAllowed() {
+        try {
+            return "true".equalsIgnoreCase(value(locked(), KEY_LOCAL_ALLOWED, "true").strip());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether the local endpoint requires its bearer token, read on every request. Unset means true. When the
+     * permissions are locked the value comes from the administrator layers only. Only the value "false" turns the
+     * token off; any other value or an unreadable store fails closed to true.
+     */
+    public boolean localRequireToken() {
+        try {
+            return !"false".equalsIgnoreCase(value(locked(), KEY_LOCAL_REQUIRE_TOKEN, "true").strip());
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    /** @throws IllegalStateException when the administrator locked the permissions */
+    public void saveLocalRequireToken(boolean required) {
+        if (locked()) throw new IllegalStateException("Locked by your administrator.");
+        backend.putUser(KEY_LOCAL_REQUIRE_TOKEN, Boolean.toString(required));
+    }
+
+    /** @throws IllegalStateException when the administrator locked the permissions */
+    public void saveLocalAllowed(boolean allowed) {
+        if (locked()) throw new IllegalStateException("Locked by your administrator.");
+        backend.putUser(KEY_LOCAL_ALLOWED, Boolean.toString(allowed));
     }
 
     /**
@@ -106,7 +196,7 @@ public final class PermissionsModel {
         boolean locked = false;
         try {
             locked = locked();
-            boolean readOnly = "true".equalsIgnoreCase(value(locked, readOnlyKey, "false").strip());
+            boolean readOnly = "true".equalsIgnoreCase(value(locked, readOnlyKey, Boolean.toString(readOnlyDefault)).strip());
             Set<String> tools = parseTools(value(locked, toolsKey, ALL_TOOLS));
             List<String> patterns = LocalPolicy.parsePatterns(value(locked, patternsKey, ""));
             return LocalPolicy.of(readOnly, tools, patterns, locked);
@@ -139,6 +229,79 @@ public final class PermissionsModel {
     public void resetAllowUnencrypted() {
         if (locked()) throw new IllegalStateException("Locked by your administrator.");
         backend.removeUser(KEY_ALLOW_UNENCRYPTED);
+    }
+
+    /**
+     * The error detail level of Local mode and encrypted streams, read on every call. Unset (or blank) means
+     * {@code pathDefault}, which is {@link ErrorDetail#ENCRYPTED_DEFAULT} or {@link ErrorDetail#LOCAL_DEFAULT}. Legacy
+     * relay calls do not read this key ({@link #unencryptedErrorDetail()}). When the permissions are locked the value comes from the
+     * administrator layers only. An unknown value or a store that cannot be read counts as {@link ErrorDetail#NONE}
+     * (fail closed).
+     */
+    public ErrorDetail errorDetail(ErrorDetail pathDefault) {
+        ErrorDetail configured = configuredErrorDetail();
+        return configured == null ? pathDefault : configured;
+    }
+
+    /** The configured level for Local mode and encrypted streams, or null when unset (then the default applies). */
+    public ErrorDetail configuredErrorDetail() {
+        return configured(KEY_ERROR_DETAIL);
+    }
+
+    private ErrorDetail configured(String key) {
+        try {
+            String text = value(locked(), key, "").strip();
+            if (text.isEmpty()) return null;
+            ErrorDetail level = ErrorDetail.parse(text);
+            return level == null ? ErrorDetail.NONE : level;
+        } catch (RuntimeException e) {
+            return ErrorDetail.NONE;
+        }
+    }
+
+    /**
+     * The level of legacy (unencrypted) relay calls, read on every call: {@link ErrorDetail#LEGACY_DEFAULT} unless
+     * {@link #KEY_ERROR_DETAIL_UNENCRYPTED} is set. Fails closed like {@link #errorDetail}.
+     */
+    public ErrorDetail unencryptedErrorDetail() {
+        ErrorDetail configured = configuredUnencryptedErrorDetail();
+        return configured == null ? ErrorDetail.LEGACY_DEFAULT : configured;
+    }
+
+    /** The configured level of legacy relay calls, or null when unset. */
+    public ErrorDetail configuredUnencryptedErrorDetail() {
+        return configured(KEY_ERROR_DETAIL_UNENCRYPTED);
+    }
+
+    /** @throws IllegalStateException when the administrator locked the permissions */
+    public void saveUnencryptedErrorDetail(ErrorDetail level) {
+        if (locked()) throw new IllegalStateException("Locked by your administrator.");
+        backend.putUser(KEY_ERROR_DETAIL_UNENCRYPTED, level.key());
+    }
+
+    /** Removes the user's own value, so none or the administrator's preset applies. */
+    public void resetUnencryptedErrorDetail() {
+        if (locked()) throw new IllegalStateException("Locked by your administrator.");
+        backend.removeUser(KEY_ERROR_DETAIL_UNENCRYPTED);
+    }
+
+    /** One line for the view, for example "SAP error detail: sap (unencrypted relay calls: none)". */
+    public String errorDetailSummary() {
+        ErrorDetail configured = configuredErrorDetail();
+        return "SAP error detail: " + (configured == null ? ErrorDetail.ENCRYPTED_DEFAULT : configured).key()
+                + " (unencrypted relay calls: " + unencryptedErrorDetail().key() + ")";
+    }
+
+    /** @throws IllegalStateException when the administrator locked the permissions */
+    public void saveErrorDetail(ErrorDetail level) {
+        if (locked()) throw new IllegalStateException("Locked by your administrator.");
+        backend.putUser(KEY_ERROR_DETAIL, level.key());
+    }
+
+    /** Removes the user's own value, so the default of each call path or the administrator's preset applies. */
+    public void resetErrorDetail() {
+        if (locked()) throw new IllegalStateException("Locked by your administrator.");
+        backend.removeUser(KEY_ERROR_DETAIL);
     }
 
     /** Null means all tools. */

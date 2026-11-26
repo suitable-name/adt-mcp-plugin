@@ -29,14 +29,32 @@ run() {
 }
 
 run PackagePolicyRegression com.sap.adt.mcp.server ''
-run LocalPolicyRegression com.sap.adt.mcp.server ''
+run LocalPolicyRegression com.sap.adt.mcp.server '' "$project/tests/policy-vectors.json"
 run LegacySwitchRegression com.sap.adt.mcp.server ''
 run RelayLinkRegression com.sap.adt.mcp.server '' "$project/tests/link-vectors.json"
 run RelayEnrollmentRegression com.sap.adt.mcp.server ''
 run PairingRegression com.sap.adt.mcp.server ''
 run StreamRequestsRegression com.sap.adt.mcp.server ''
+run ErrorPassthroughRegression com.sap.adt.mcp.server ''
 run ToolCatalogRegression com.sap.adt.mcp.tools "$separator$plugin" "$plugin/resources/tools.json"
 run TunnelProtocolRegression com.sap.adt.mcp.server.e2e ''
 run InnerKeysRegression com.sap.adt.mcp.server.e2e ''
 run InnerChannelRegression com.sap.adt.mcp.server.e2e ''
+run LocalEndpointRegression com.sap.adt.mcp.server ''
+run ModeSwitchRegression com.sap.adt.mcp.server ''
+# Harnesses that use the fake ADT client and the fixture directory.
+run_adt() { # name package
+    local name=$1 package=$2 classes="$work/$1"
+    mkdir "$classes"
+    if command -v cygpath >/dev/null; then classes=$(cygpath -w "$classes"); fi
+    "$javac" --release 17 -encoding UTF-8 -cp "$gson" -sourcepath "$plugin/src" -d "$classes" \
+        "$project/tests/support/FakeAdtRestClient.java" "$project/tests/$name.java"
+    "$java" -ea -cp "$classes$separator$gson" "$package.$name" "$project/tests/fixtures/adt"
+    echo "== $name passed"
+}
+
+run_adt AdtCapabilitiesRegression com.sap.adt.mcp.sap
+run_adt ToolRegistryRegression com.sap.adt.mcp.tools
+run_adt AbstractWriteToolRegression com.sap.adt.mcp.tools
+run_adt ObjectXmlRegression com.sap.adt.mcp.tools
 echo "All Java harnesses passed."

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "tools": [
     {"name": "sap_abap_docu", "class": "read", "packageAware": false, "components": []},
     {"name": "sap_activate", "class": "write", "packageAware": true, "components": []},

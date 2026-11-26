@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework">
+  <namespace id="com.sap.adt"/>
+  <type id="ExceptionActivationFailed"/>
+  <message lang="EN">Activation of ZCL_DEMO was terminated</message>
+  <properties>
+    <entry key="T100KEY-ID">SEU_ADT</entry>
+    <entry key="T100KEY-NO">120</entry>
+    <entry key="T100KEY-V1">ZCL_DEMO</entry>
+  </properties>
+</exc:exception>

@@ -46,6 +46,19 @@ pub enum ToolClass {
     Write,
 }
 
+/// How much damage a tool can do. Informational: the operator interface marks high-risk tools.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolRisk {
+    #[default]
+    Normal,
+    High,
+}
+
+const fn enabled_by_default() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ToolEntry {
@@ -53,6 +66,11 @@ struct ToolEntry {
     class: ToolClass,
     package_aware: bool,
     components: Vec<String>,
+    // Version 2 fields. A version 1 table has neither.
+    #[serde(default = "enabled_by_default")]
+    default_enabled: bool,
+    #[serde(default)]
+    risk: ToolRisk,
 }
 
 #[derive(Deserialize)]
@@ -68,7 +86,10 @@ static TOOL_TABLE: LazyLock<ToolTable> = LazyLock::new(|| {
         "../java-plugin/sap-adt-mcp-server/com.sap.adt.mcp.server.plugin/resources/tools.json"
     ))
     .expect("tools.json is valid");
-    assert!(table.version == 1, "tools.json has an unsupported version");
+    assert!(
+        matches!(table.version, 1 | 2),
+        "tools.json has an unsupported version"
+    );
     table
 });
 
@@ -83,14 +104,28 @@ pub fn tool_class(name: &str) -> Option<ToolClass> {
 
 // A reference search posts to a fixed where-used endpoint. The other
 // read tools use GET. SQL, test and check runs require opt-in.
+#[cfg(test)]
 fn observational(tool: &str) -> bool {
     tool_class(tool) == Some(ToolClass::Read)
 }
 
+/// Whether an unrestricted tool list covers the tool. Unknown tools are never enabled.
+#[must_use]
+pub fn default_enabled(tool: &str) -> bool {
+    tool_entry(tool).is_some_and(|entry| entry.default_enabled)
+}
+
+#[must_use]
+pub fn risk(tool: &str) -> Option<ToolRisk> {
+    tool_entry(tool).map(|entry| entry.risk)
+}
+
+#[cfg(test)]
 fn package_aware(tool: &str) -> bool {
     tool_entry(tool).is_some_and(|entry| entry.package_aware)
 }
 
+#[cfg(test)]
 fn components(tool: &str) -> &'static [String] {
     tool_entry(tool).map_or(&[], |entry| entry.components.as_slice())
 }
@@ -140,17 +175,54 @@ impl Rules {
         Ok(())
     }
 
-    fn permits(&self, tool: &str) -> bool {
-        (!self.read_only || observational(tool))
+    // One layer's decision. An unrestricted list (`None`) covers default-enabled tools only; a tool
+    // that is off by default must be listed by name. Every layer decides on its own: a tool that
+    // is off by default is permitted only if each layer lists it.
+    fn permits_entry(&self, entry: &ToolEntry) -> bool {
+        (!self.read_only || entry.class == ToolClass::Read)
             && self
                 .actions
                 .as_ref()
-                .is_none_or(|names| names.iter().any(|name| name == tool))
+                .map_or(entry.default_enabled, |names| names.contains(&entry.name))
             && self
                 .packages
                 .as_ref()
-                .is_none_or(|patterns| !patterns.is_empty() && package_aware(tool))
+                .is_none_or(|patterns| !patterns.is_empty() && entry.package_aware)
     }
+
+    #[cfg(test)]
+    fn permits_with(&self, tool: &str, default_enabled: bool) -> bool {
+        tool_entry(tool).is_some_and(|entry| {
+            self.permits_entry(&ToolEntry {
+                name: entry.name.clone(),
+                class: entry.class,
+                package_aware: entry.package_aware,
+                components: Vec::new(),
+                default_enabled,
+                risk: entry.risk,
+            })
+        })
+    }
+}
+
+/// The tools of `entries` that every layer permits. A tool such as a source write can lock,
+/// activate and unlock regardless of the caller's options, so its component tools must be
+/// permitted by every layer too. A component that is not in `entries` is never permitted.
+fn permitted_tools<'a>(entries: &'a [ToolEntry], layers: &[&Rules]) -> Vec<&'a str> {
+    let permits = |entry: &ToolEntry| layers.iter().all(|rules| rules.permits_entry(entry));
+    entries
+        .iter()
+        .filter(|entry| {
+            permits(entry)
+                && entry.components.iter().all(|component| {
+                    entries
+                        .iter()
+                        .find(|other| other.name == *component)
+                        .is_some_and(permits)
+                })
+        })
+        .map(|entry| entry.name.as_str())
+        .collect()
 }
 
 fn valid_pattern(pattern: &str) -> bool {
@@ -295,19 +367,7 @@ impl Document {
             .desktops
             .remove(desktop)
             .unwrap_or_else(Rules::desktop_default);
-        let permits = |tool: &str| self.global.permits(tool) && rules.permits(tool);
-        // A tool such as a source write can lock, activate and unlock regardless
-        // of the caller's options, so its component tools must be permitted too.
-        let actions = TOOLS
-            .iter()
-            .copied()
-            .filter(|tool| {
-                permits(tool)
-                    && components(tool)
-                        .iter()
-                        .all(|component| permits(component.as_str()))
-            })
-            .collect();
+        let actions = permitted_tools(&TOOL_TABLE.tools, &[&self.global, &rules]);
         let package_scopes = [self.global.packages, rules.packages]
             .into_iter()
             .flatten()
@@ -605,7 +665,7 @@ mod tests {
 
     #[test]
     fn tool_table_matches_the_known_tool_names_and_rules() {
-        assert_eq!(TOOL_TABLE.version, 1);
+        assert!(matches!(TOOL_TABLE.version, 1 | 2));
         let names: Vec<&str> = TOOL_TABLE
             .tools
             .iter()
@@ -651,7 +711,12 @@ mod tests {
             "sap_set_source",
             "sap_unlock",
         ];
+        // No tool is high risk or off by default yet.
+        let high: [&str; 0] = [];
+        let disabled: [&str; 0] = [];
         for tool in TOOLS {
+            assert_eq!(risk(tool) == Some(ToolRisk::High), high.contains(tool));
+            assert_eq!(!default_enabled(tool), disabled.contains(tool));
             let class = tool_class(tool).unwrap();
             assert_eq!(observational(tool), read.contains(tool));
             assert_eq!(class == ToolClass::Read, read.contains(tool));
@@ -667,6 +732,102 @@ mod tests {
         assert_eq!(tool_class("unknown"), None);
         assert!(!observational("unknown") && !package_aware("unknown"));
         assert_eq!(components("unknown"), &[] as &[String]);
+        assert!(!default_enabled("unknown") && risk("unknown").is_none());
+    }
+
+    #[test]
+    fn version_1_entries_default_to_enabled_and_normal_and_version_2_fields_parse() {
+        let v1: ToolTable = serde_json::from_str(
+            r#"{"version":1,"tools":[{"name":"a","class":"read","packageAware":false,"components":[]}]}"#,
+        )
+        .unwrap();
+        assert!(v1.tools[0].default_enabled);
+        assert_eq!(v1.tools[0].risk, ToolRisk::Normal);
+        let v2: ToolTable = serde_json::from_str(
+            r#"{"version":2,"tools":[{"name":"a","class":"write","packageAware":true,"components":[],"defaultEnabled":false,"risk":"high"}]}"#,
+        )
+        .unwrap();
+        assert!(!v2.tools[0].default_enabled);
+        assert_eq!(v2.tools[0].risk, ToolRisk::High);
+        assert!(
+            serde_json::from_str::<ToolTable>(
+                r#"{"version":2,"tools":[{"name":"a","class":"read","packageAware":false,"components":[],"extra":1}]}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn an_unrestricted_list_leaves_out_tools_that_are_off_by_default() {
+        let all = unrestricted();
+        assert!(all.permits_with("sap_get_source", true));
+        assert!(!all.permits_with("sap_get_source", false));
+        let listed = Rules {
+            actions: Some(vec!["sap_get_source".into()]),
+            ..unrestricted()
+        };
+        // Listed by name, a default-disabled tool is permitted; the flag no longer matters.
+        assert!(listed.permits_with("sap_get_source", false));
+        assert!(listed.permits_with("sap_get_source", true));
+        assert!(!listed.permits_with("sap_search_object", true));
+        // Read-only still applies to a tool that is listed explicitly.
+        let read_only = Rules {
+            read_only: true,
+            ..listed
+        };
+        assert!(read_only.permits_with("sap_get_source", false));
+        let write = Rules {
+            read_only: true,
+            actions: Some(vec!["sap_lock".into()]),
+            packages: None,
+        };
+        assert!(!write.permits_with("sap_lock", false));
+    }
+
+    #[test]
+    fn layers_agree_with_the_plugin_on_the_shared_vectors() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Layer {
+            read_only: bool,
+            tools: Option<Vec<String>>,
+            packages: Option<Vec<String>>,
+        }
+        #[derive(Deserialize)]
+        struct Case {
+            name: String,
+            layers: Vec<Layer>,
+            allowed: Vec<String>,
+        }
+        #[derive(Deserialize)]
+        struct Vectors {
+            tools: Vec<ToolEntry>,
+            cases: Vec<Case>,
+        }
+        // The Java harness (LocalPolicyRegression) evaluates the same file.
+        let vectors: Vectors = serde_json::from_str(include_str!(
+            "../java-plugin/sap-adt-mcp-server/tests/policy-vectors.json"
+        ))
+        .unwrap();
+        assert!(vectors.cases.len() > 50);
+        for case in vectors.cases {
+            let layers: Vec<Rules> = case
+                .layers
+                .into_iter()
+                .map(|layer| Rules {
+                    read_only: layer.read_only,
+                    actions: layer.tools,
+                    packages: layer.packages,
+                })
+                .collect();
+            let refs: Vec<&Rules> = layers.iter().collect();
+            assert_eq!(
+                permitted_tools(&vectors.tools, &refs),
+                case.allowed,
+                "{}",
+                case.name
+            );
+        }
     }
 
     #[test]

@@ -91,6 +91,54 @@ com.sap.adt.mcp.server.plugin/permissions.locked=true
 
 With `permissions.locked=true` the page shows the values read-only with "Locked by your administrator", and the user's own saved values are ignored. `permissions.allowedTools` is `*` (all) or a comma-separated list. The SAP ADT Relay view shows the effective local policy in one line. Its log names the layer that refused a call: "relay layer" or "this Eclipse's permissions". A local refusal returns JSON-RPC error `-32002` ("Denied by this Eclipse's permissions: ..."). A relay-layer refusal uses `-32001`.
 
+#### Administrator Presets
+
+All plugin settings below live in the instance preferences of the plugin `com.sap.adt.mcp.server.plugin`. An administrator can preset any of them in `plugin_customization.ini`. With `permissions.locked=true` the values come from the administrator layers only, a user's own saved values are ignored, and the preference page and dialogs are read-only.
+
+| Key | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `permissions.readOnly`, `permissions.allowedTools`, `permissions.packagePatterns` | see Local Permissions | not read-only, all tools, no patterns | The global local permissions. They also apply to the local endpoint |
+| `permissions.locked` | `true`, `false` | `false` | Locks every key in this table, including `errors.detail`, `local.allowed` and the per-desktop and Local endpoint keys |
+| `relay.allowUnencrypted` | `true`, `false` | `true` | Whether unencrypted relay calls are answered |
+| `errors.detail` | `none`, `sap`, `full` | unset: `sap` | How much of a SAP error a failed tool call returns in Local mode and on end-to-end encrypted streams from paired desktops. It does not apply to legacy (unencrypted) relay calls. See the [security model](security-model.md#sap-error-detail) |
+| `errors.detail.unencrypted` | `none`, `sap`, `full` | unset: `none` | The same levels for legacy (unencrypted) relay calls, whose content the relay can read. Anything above `none` shows SAP error texts to the relay. Separate from `errors.detail` and locked by `permissions.locked` like it |
+| `local.allowed` | `true`, `false` | `true` | Whether Local mode may be used. `false` with `permissions.locked=true` forbids it: the view stays in Relay mode and the endpoint cannot start. Without the lock a user can set it back to `true` |
+| `mode` | `relay`, `local` | `relay` if the workspace has a relay profile, otherwise `local` | The mode the view opens in. A user's own choice wins over a preset |
+| `local.requireToken` | `true`, `false` | `true` | Whether the local endpoint demands its bearer token. Only `false` turns it off; any other value counts as `true`. Locked by `permissions.locked=true` like `local.allowed`: the value then comes from the administrator layers only. With `false`, any process or user on the machine can use the endpoint with the user's SAP session, so force `true` on shared machines. Browsers stay blocked by the `Host` and `Origin` checks either way |
+| `local.port` | 1024 to 65535 | `47827` | The port of the local endpoint on 127.0.0.1. An invalid value counts as the default |
+| `local.autoStart` | `true`, `false` | `false` | Start the local endpoint when the view opens with a still-valid project |
+| `permissions.desktop.local.readOnly`, `.allowedTools`, `.packagePatterns` | as the global keys | read-only, all default-enabled tools, no patterns | The Local endpoint profile. A profile that was never saved is read-only, because Local mode has no relay rule layer |
+| `permissions.desktop.<key fingerprint>.readOnly`, `.allowedTools`, `.packagePatterns` | as the global keys | same as global | One paired desktop (64 hex characters) |
+
+Example: a managed workstation that serves Claude Code locally, read-only, on the standard port, with SAP error text:
+
+```ini
+com.sap.adt.mcp.server.plugin/local.allowed=true
+com.sap.adt.mcp.server.plugin/local.port=47827
+com.sap.adt.mcp.server.plugin/errors.detail=sap
+com.sap.adt.mcp.server.plugin/permissions.desktop.local.readOnly=true
+com.sap.adt.mcp.server.plugin/permissions.locked=true
+```
+
+Example: a shared workstation where the token must stay on (the user cannot switch it off):
+
+```ini
+com.sap.adt.mcp.server.plugin/local.requireToken=true
+com.sap.adt.mcp.server.plugin/permissions.locked=true
+```
+
+Example: Local mode forbidden, and no SAP error text anywhere (`errors.detail.unencrypted` is `none` unless set):
+
+```ini
+com.sap.adt.mcp.server.plugin/local.allowed=false
+com.sap.adt.mcp.server.plugin/errors.detail=none
+com.sap.adt.mcp.server.plugin/permissions.locked=true
+```
+
+#### Local Mode
+
+In Local mode Claude Code connects straight to the plugin on `http://127.0.0.1:<port>/mcp`. The relay is not involved, so none of its rules, grants or logs apply; the permissions of this Eclipse do. Users switch with the **Mode** selector in the SAP ADT Relay view and set the Local endpoint permissions with **Local Permissions...** (a new profile is read-only). Steps for users are in the [README](../README.md#local-mode), and the threat model is in the [security model](security-model.md#local-mode). To keep a workstation on the relay only, set `local.allowed=false` and `permissions.locked=true`.
+
 #### Pairing Desktops (Encrypted Streams)
 
 Once the relay is connected, **Pair Desktop** in the SAP ADT Relay view creates a one-time pairing link and shows it with a **Copy** button and its remaining lifetime. A link works once and expires after 5 minutes, and only one link is outstanding: creating a new one cancels the previous one. Copy the link on this machine and paste it into the desktop client's `pair` command. Never send it through the relay or a chat.
@@ -161,6 +209,8 @@ Global restrictions apply to every desktop. Each newly enrolled desktop defaults
 | Set **Allowed Packages** | `p`, type comma-separated patterns. Ctrl+U clears the field. A lone `*` selects unrestricted access. An empty field permits no packages. Enter applies to the editor |
 | Commit edits | `s` on the summary. If someone saved a different revision, press `l` to reload, reapply changes, and save |
 | Remove a desktop override | `x` on its summary, then Enter. The read-only desktop default takes effect immediately |
+
+**Tool table version 2.** The tool names, classes and defaults come from `resources/tools.json`. A tool entry can set `defaultEnabled: false` and `risk: high`. An **unrestricted** action list (`*`, the default of Global Rules) now means all tools that are enabled by default. A tool that is off by default is permitted only when a rule lists it by name, in the relay and in this Eclipse's permissions alike; this also holds for **Allow all tools** in the plugin and for the Local endpoint profile. Upgrading therefore never switches such a tool on for existing unrestricted policies. In the action editor a high-risk tool is marked "! high risk", and `*` and a new list leave it unticked; tick it with Space to allow it. Tools in the current table are all enabled by default and normal risk. Tools added later that release, remove objects or change a package will be high risk and off by default. Version 1 tables stay readable.
 
 Each action must pass both the global and desktop rules. A checked action can still be blocked by read-only mode or package restrictions. Read-only permits ABAP documentation, get source, inactive objects, object structure, search, and usage references. SQL, syntax checks, test runs, ATC, creation, source writing, activation, locks, and unlocks require write-enabled rules.
 

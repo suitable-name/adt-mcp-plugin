@@ -1,16 +1,16 @@
 package com.sap.adt.mcp.tools;
 
 import java.net.http.HttpResponse;
+import java.util.Locale;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.sap.adt.mcp.sap.AdtRestClient;
-import com.sap.adt.mcp.sap.AdtXmlParser;
 
 /**
  * Tool: sap_set_source -- Write ABAP source code.
  */
-public class SetSourceTool extends AbstractMcpTool {
+public class SetSourceTool extends AbstractWriteTool {
 
     public static final String NAME = "sap_set_source";
 
@@ -67,11 +67,6 @@ public class SetSourceTool extends AbstractMcpTool {
         return execute(arguments, () -> {});
     }
 
-    @FunctionalInterface
-    public interface LockedObjectCheck {
-        void verify() throws Exception;
-    }
-
     public String execute(JsonObject arguments, LockedObjectCheck afterLock) throws Exception {
         String objectUrl = AdtUrlResolver.resolveObjectUrl(optString(arguments, "objectType"), optString(arguments, "objectName"));
         if (objectUrl == null) throw new IllegalArgumentException("Provide objectType and objectName.");
@@ -83,60 +78,45 @@ public class SetSourceTool extends AbstractMcpTool {
             source = sanitizeFmSource(source);
         }
 
-        return lockWriteUnlock(objectUrl, objectSourceUrl, source, transport,
-                arguments.get("objectName").getAsString().toUpperCase(java.util.Locale.ROOT), afterLock);
+        return lockWriteActivateUnlock(new SourcePlan(objectUrl, objectSourceUrl, source, transport,
+                arguments.get("objectName").getAsString().toUpperCase(Locale.ROOT)), afterLock);
     }
 
-    private String lockWriteUnlock(String objectUrl, String sourceUrl, String source, String transport, String objectName,
-            LockedObjectCheck afterLock) throws Exception {
-        // Lock
-        String lockPath = objectUrl + "?_action=LOCK&accessMode=MODIFY";
-        HttpResponse<String> lockResp = client.postWithHeaders(lockPath, "",
-                "application/*",
-                "application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.lock.result;q=0.8, "
-                + "application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.lock.result2;q=0.9",
-                STATEFUL_HEADERS);
-        String lockHandle = AdtXmlParser.extractLockHandle(lockResp.body());
+    /** PUT of the plain-text source to {@code .../source/main}. Restoring on failure is added with workstream E. */
+    private final class SourcePlan implements WritePlan {
+        private final String objectUrl;
+        private final String sourceUrl;
+        private final String source;
+        private final String transport;
+        private final String objectName;
 
-        if (lockHandle == null || lockHandle.isEmpty()) {
-            throw new java.io.IOException("SAP did not return a lock handle.");
+        SourcePlan(String objectUrl, String sourceUrl, String source, String transport, String objectName) {
+            this.objectUrl = objectUrl;
+            this.sourceUrl = sourceUrl;
+            this.source = source;
+            this.transport = transport;
+            this.objectName = objectName;
         }
 
-        try {
-            afterLock.verify();
-            // Write
-            String writePath = sourceUrl + "?lockHandle=" + urlEncode(lockHandle);
-            if (transport != null && !transport.isEmpty()) {
-                writePath = writePath + "&corrNr=" + urlEncode(transport);
-            }
+        @Override
+        public String objectUrl() {
+            return objectUrl;
+        }
 
-            HttpResponse<String> response = client.putWithHeaders(writePath, source,
+        @Override
+        public String objectName() {
+            return objectName;
+        }
+
+        @Override
+        public String transport() {
+            return transport;
+        }
+
+        @Override
+        public HttpResponse<String> write(String lockHandle) throws Exception {
+            return client.putWithHeaders(lockedPath(sourceUrl, lockHandle, transport), source,
                     "text/plain; charset=utf-8", STATEFUL_HEADERS);
-
-            JsonObject output = new JsonObject();
-            output.addProperty("status", "success");
-            output.addProperty("statusCode", response.statusCode());
-
-            // Activate
-            String activateXml = "<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">"
-                    + "<adtcore:objectReference adtcore:uri=\"" + escapeXml(objectUrl)
-                    + "\" adtcore:name=\"" + escapeXml(objectName) + "\"/>"
-                    + "</adtcore:objectReferences>";
-            HttpResponse<String> activation = client.post(
-                    "/sap/bc/adt/activation?method=activate&preauditRequested=true", activateXml,
-                    "application/xml", "application/xml,application/vnd.sap.adt.inactivectsobjects.v1+xml;q=0.9");
-            if (activation.statusCode() != 204 && !AdtXmlParser.parseActivationResult(activation.body())
-                    .get("success").getAsBoolean()) {
-                throw new java.io.IOException("SAP did not confirm activation of the written source.");
-            }
-
-            output.addProperty("activated", true);
-
-            return output.toString();
-        } finally {
-            String unlockPath = objectUrl + "?_action=UNLOCK&lockHandle=" + urlEncode(lockHandle);
-            client.postWithHeaders(unlockPath, "", "application/*", "application/*", STATEFUL_HEADERS);
         }
     }
-
 }

@@ -6,13 +6,8 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.Strictness;
 import com.sap.adt.mcp.tools.McpTool;
 import com.sap.adt.mcp.tools.ToolCatalog;
 import com.sap.adt.mcp.sap.AdtRestClient;
@@ -37,10 +32,10 @@ final class RelayRequests {
     static final String UNENCRYPTED_REFUSED =
             "This Eclipse accepts only end-to-end encrypted calls. Pair this desktop with Pair Desktop in the MCP view.";
     private static final int MAX_RELAY_TOOLS = 256;
-    private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private final ToolExecutor executor;
     private final Supplier<LocalPolicy> localPolicy;
     private final BooleanSupplier allowUnencrypted;
+    private final Supplier<ErrorDetail> errorDetail;
     /** Set once the relay's hello advertised policy version 2. After that every call must carry its tool list. */
     private volatile boolean relaySendsToolList;
 
@@ -57,41 +52,31 @@ final class RelayRequests {
     /** @param allowUnencrypted read on every legacy list and call; false refuses them with {@link #LOCAL_DENIED} */
     RelayRequests(List<McpTool> registeredTools, AdtRestClient sapSession, ToolCatalog catalog,
             Supplier<LocalPolicy> localPolicy, BooleanSupplier allowUnencrypted) {
+        this(registeredTools, sapSession, catalog, localPolicy, allowUnencrypted,
+                ErrorDetailSource::effectiveUnencrypted);
+    }
+
+    /** @param errorDetail the effective {@code errors.detail} level of a legacy call, read on every call */
+    RelayRequests(List<McpTool> registeredTools, AdtRestClient sapSession, ToolCatalog catalog,
+            Supplier<LocalPolicy> localPolicy, BooleanSupplier allowUnencrypted, Supplier<ErrorDetail> errorDetail) {
         this.executor = new ToolExecutor(registeredTools, sapSession, catalog);
         this.localPolicy = localPolicy;
         this.allowUnencrypted = allowUnencrypted;
+        this.errorDetail = errorDetail;
     }
 
     String reply(String message) {
-        JsonElement parsed;
-        try {
-            parsed = JSON.fromJson(message, JsonElement.class);
-        } catch (JsonParseException e) {
-            return error(JsonNull.INSTANCE, -32700, "Invalid JSON.").toString();
-        }
-        if (parsed == null || !parsed.isJsonObject()) {
-            return error(JsonNull.INSTANCE, -32600, "Expected a request object.").toString();
-        }
-        JsonObject request = parsed.getAsJsonObject();
-        JsonElement id = request.get("id");
-        if (id == null || !id.isJsonPrimitive() || !id.getAsJsonPrimitive().isNumber()
-                || !id.getAsString().matches("[1-9][0-9]{0,19}")) {
-            return error(JsonNull.INSTANCE, -32600, "Expected a positive integer request ID.").toString();
-        }
-        String method = string(request.get("method"));
-        if (!"2.0".equals(string(request.get("jsonrpc"))) || method == null) {
-            return error(id, -32600, "Invalid JSON-RPC request.").toString();
-        }
-        JsonElement params = request.get("params");
-        if (params != null && !params.isJsonObject()) {
-            return error(id, -32602, "Expected a parameters object.").toString();
-        }
+        JsonRpc.Parsed checked = JsonRpc.check(message, JsonRpc.Ids.POSITIVE_INTEGER);
+        if (!checked.ok()) return checked.error().toString();
+        JsonElement id = checked.request().id();
+        String method = checked.request().method();
+        // The envelope check yields an empty object for a request without parameters.
+        JsonObject params = checked.request().params();
 
         JsonObject response = switch (method) {
             case "relay/hello" -> {
                 // A relay that does not advertise policy version 2 is an old relay: it sends no tool list.
-                JsonObject offered = params == null ? new JsonObject() : params.getAsJsonObject();
-                JsonElement version = offered.get("policyVersion");
+                JsonElement version = params.get("policyVersion");
                 if (version != null && version.isJsonPrimitive() && version.getAsJsonPrimitive().isNumber()
                         && version.getAsString().equals(Integer.toString(POLICY_VERSION))) {
                     relaySendsToolList = true;
@@ -102,8 +87,8 @@ final class RelayRequests {
                 yield success(id, hello);
             }
             case "ping" -> success(id, new JsonObject());
-            case "tools/list" -> list(id, method, params == null ? new JsonObject() : params.getAsJsonObject());
-            case "tools/call" -> call(id, method, params == null ? new JsonObject() : params.getAsJsonObject());
+            case "tools/list" -> list(id, method, params);
+            case "tools/call" -> call(id, method, params);
             default -> error(id, -32601, "Unknown bridge method.");
         };
         return ToolExecutor.limited(id, response);
@@ -160,8 +145,10 @@ final class RelayRequests {
         } catch (IllegalArgumentException e) {
             return error(id, -32602, "Missing or invalid relay tool list.");
         }
-        // The legacy path applies the global local policy only.
-        return executor.call(id, params, relayAllowed, params.get("relayPackageScopes"), localPolicy.get());
+        // The legacy path applies the global local policy only. The relay can read these calls, so SAP error text
+        // reaches the result only when errors.detail.unencrypted was raised explicitly (the default is none).
+        return executor.call(id, params, relayAllowed, params.get("relayPackageScopes"), localPolicy.get(),
+                errorDetail.get());
     }
 
     private static String string(JsonElement value) {

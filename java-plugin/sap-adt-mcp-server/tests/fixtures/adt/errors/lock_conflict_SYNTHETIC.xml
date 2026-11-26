@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework">
+  <namespace id="com.sap.adt"/>
+  <type id="ExceptionResourceLockedByAnotherUser"/>
+  <message lang="EN">Object ZCL_DEMO is locked by user TESTUSER</message>
+  <localizedMessage lang="EN">Object ZCL_DEMO is locked by user TESTUSER</localizedMessage>
+  <properties>
+    <entry key="T100KEY-ID">EU</entry>
+    <entry key="T100KEY-NO">510</entry>
+    <entry key="T100KEY-V1">TESTUSER</entry>
+    <entry key="T100KEY-V2">ZCL_DEMO</entry>
+    <entry key="T100KEY-V3"/>
+    <entry key="T100KEY-V4"/>
+    <entry key="LONGTEXT_URI">/sap/bc/adt/docu/message?id=EU&amp;no=510</entry>
+  </properties>
+</exc:exception>

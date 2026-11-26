@@ -5,6 +5,9 @@ import java.security.GeneralSecurityException;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletableFuture;
@@ -24,9 +27,12 @@ import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.swt.layout.RowData;
 import org.eclipse.swt.layout.RowLayout;
 import org.eclipse.swt.widgets.Button;
+import org.eclipse.swt.widgets.Combo;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Menu;
@@ -46,7 +52,17 @@ import com.sap.adt.mcp.Activator;
 import com.sap.adt.mcp.preferences.DesktopPermissionsDialog;
 import com.sap.adt.mcp.preferences.LocalPolicyStore;
 import com.sap.adt.mcp.preferences.PreferenceInitializer;
+import com.sap.adt.mcp.server.ErrorDetail;
+import com.sap.adt.mcp.server.ErrorDetailSource;
+import com.sap.adt.mcp.server.LocalEndpoint;
+import com.sap.adt.mcp.server.LocalEndpointConfig;
+import com.sap.adt.mcp.server.LocalMcpServer;
+import com.sap.adt.mcp.server.LocalModeController;
+import com.sap.adt.mcp.server.LocalToken;
 import com.sap.adt.mcp.server.PolicyDenials;
+import com.sap.adt.mcp.server.SecureBlobStorage;
+import com.sap.adt.mcp.server.ServerMode;
+import com.sap.adt.mcp.sap.AdtCapabilities;
 import com.sap.adt.mcp.sap.AdtProjectClient;
 import com.sap.adt.mcp.server.LegacyCalls;
 import com.sap.adt.mcp.server.RelayBridge;
@@ -58,11 +74,15 @@ import com.sap.adt.mcp.server.E2eServices;
 import com.sap.adt.mcp.server.e2e.Pairing;
 import com.sap.adt.mcp.server.e2e.PinStore;
 import com.sap.adt.mcp.server.e2e.StreamRequests;
-import com.sap.adt.mcp.tools.*;
+import com.sap.adt.mcp.tools.McpTool;
+import com.sap.adt.mcp.tools.ToolRegistry;
 import com.sap.adt.tools.core.project.AdtProjectServiceFactory;
 import com.sap.adt.tools.core.project.IAbapProject;
 
-/** Manages workspace enrollment and the outbound relay connection. */
+/**
+ * Manages workspace enrollment and the outbound relay connection, or, in Local mode, the local MCP endpoint for
+ * Claude Code. The two modes are exclusive; the {@link LocalModeController} holds the switching rules.
+ */
 public class McpServerView extends ViewPart {
     public static final String ID = "com.sap.adt.mcp.server.view";
 
@@ -89,6 +109,29 @@ public class McpServerView extends ViewPart {
     private Button sapButton;
     private Button bridgeButton;
     private StyledText outputText;
+    // Mode selector and Local mode (the local MCP endpoint).
+    private LocalModeController modeController;
+    /** ADT discovery of the selected project; read once per login, on the progress thread. */
+    private AdtCapabilities capabilities = AdtCapabilities.none();
+    private LocalToken localToken;
+    private Display uiDisplay;
+    private Combo modeCombo;
+    private Composite actionsRow;
+    private Composite localRow;
+    private Button localStartButton;
+    private Button localPermissionsButton;
+    private Button showTokenButton;
+    private Button copyTokenButton;
+    private Button newTokenButton;
+    /** The token requirement the controls were last set for; re-evaluated by the one-second timer. */
+    private boolean tokenRequiredShown = true;
+    private Text tokenText;
+    private boolean tokenShown;
+    /** Controls that belong to Relay mode only (pairing); their layout data is a GridData. */
+    private final List<Control> relayOnly = new ArrayList<>();
+    private ServerMode shownMode;
+    private final Deque<String> callLog = new ArrayDeque<>();
+    private static final int CALL_LOG_SIZE = 20;
     // Encrypted streams: pairing and paired desktops (created when the relay connection is built).
     private Pairing pairing;
     private Button pairButton;
@@ -118,12 +161,24 @@ public class McpServerView extends ViewPart {
         policyLine = new Label(parent, SWT.WRAP);
         policyLine.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
         PolicyDenials.addListener(denialListener);
+        uiDisplay = parent.getDisplay();
+        modeController = new LocalModeController(new ViewHost(), LocalPolicyStore.localSettings().mode(profiles.exists()));
+        localToken = new LocalToken(new SecureBlobStorage("local-token"));
+        Composite modeRow = new Composite(parent, SWT.NONE);
+        modeRow.setLayout(new RowLayout(SWT.HORIZONTAL));
+        modeRow.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        new Label(modeRow, SWT.NONE).setText("Mode:");
+        modeCombo = new Combo(modeRow, SWT.READ_ONLY);
+        modeCombo.setItems("Relay", "Local");
+        modeCombo.addListener(SWT.Selection, event -> selectMode());
         Composite actions = new Composite(parent, SWT.NONE);
+        actionsRow = actions;
         actions.setLayout(new RowLayout(SWT.HORIZONTAL));
         actions.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
         registerButton = button(actions, "Register Eclipse", this::register);
         sapButton = button(actions, "Select ABAP Project", this::selectProject);
         bridgeButton = button(actions, "Connect Relay", this::toggleRelay);
+        createLocalControls(parent);
         createPairingControls(parent);
 
         outputText =new StyledText(parent, SWT.BORDER | SWT.MULTI | SWT.V_SCROLL | SWT.H_SCROLL);
@@ -131,14 +186,262 @@ public class McpServerView extends ViewPart {
         outputText.setEditable(false);
         button(actions, "Clear", () -> outputText.setText(""));
         restoreSelectedProject();
+        applyMode();
         updateControls();
+        Activator.registerLocalEndpointStopper(() -> {
+            if (modeController != null) modeController.stopLocal();
+        });
+        if (modeController.shouldAutoStart(LocalPolicyStore.localSettings().autoStart(),
+                selectedProject != null && selectedProject.isAccessible())) {
+            parent.getDisplay().asyncExec(() -> {
+                if (!status.isDisposed()) startLocalFlow();
+            });
+        }
         parent.getDisplay().timerExec(1000, this::checkProjectConnection);
+    }
+
+    // ---- Local mode
+
+    private void createLocalControls(Composite parent) {
+        localRow = new Composite(parent, SWT.NONE);
+        localRow.setLayout(new RowLayout(SWT.HORIZONTAL));
+        localRow.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        localStartButton = button(localRow, "Start Local Endpoint", this::toggleLocal);
+        button(localRow, "Copy Claude Code command", this::copyClaudeCommand);
+        showTokenButton = button(localRow, "Show token", this::toggleTokenVisible);
+        copyTokenButton = button(localRow, "Copy token", this::copyToken);
+        newTokenButton = button(localRow, "New token", this::newToken);
+        localPermissionsButton = button(localRow, "Local Permissions...", this::editLocalPermissions);
+        button(localRow, "Recent calls", this::showRecentCalls);
+        tokenText = new Text(parent, SWT.BORDER | SWT.READ_ONLY | SWT.PASSWORD);
+        tokenText.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        tokenText.setVisible(false);
+        ((GridData) tokenText.getLayoutData()).exclude = true;
+    }
+
+    /** Shows the controls of the active mode and hides the others. */
+    private void applyMode() {
+        boolean local = modeController.mode() == ServerMode.LOCAL;
+        shownMode = local ? ServerMode.LOCAL : ServerMode.RELAY;
+        modeCombo.select(local ? 1 : 0);
+        for (Control control : relayOnly) show(control, !local);
+        show(localRow, local);
+        if (!local) hideToken();
+        showInRow(registerButton, !local);
+        showInRow(bridgeButton, !local);
+        actionsRow.layout(true, true);
+        status.getParent().layout(true, true);
+    }
+
+    private static void show(Control control, boolean visible) {
+        control.setVisible(visible);
+        ((GridData) control.getLayoutData()).exclude = !visible;
+    }
+
+    private static void showInRow(Control control, boolean visible) {
+        RowData data = new RowData();
+        data.exclude = !visible;
+        control.setLayoutData(data);
+        control.setVisible(visible);
+    }
+
+    /** The mode selector changed: stop the running side first, then show the other mode. */
+    private void selectMode() {
+        ServerMode target = modeCombo.getSelectionIndex() == 1 ? ServerMode.LOCAL : ServerMode.RELAY;
+        LocalModeController.Result result = modeController.switchTo(target);
+        if (!result.message().isEmpty()) appendOutput(result.message() + "\n");
+        applyMode();
+        updateControls();
+    }
+
+    private void toggleLocal() {
+        if (modeController.running()) {
+            modeController.stopLocal();
+            retireClient();
+            appendOutput("Local endpoint stopped.\n");
+            updateControls();
+            return;
+        }
+        startLocalFlow();
+    }
+
+    /** Logs the selected project on, then starts the endpoint. */
+    private void startLocalFlow() {
+        if (modeController.mode() != ServerMode.LOCAL || modeController.running()) return;
+        if (!prepareProject(selectedProject)) return;
+        // Read (or create) the token here, on the UI thread, so the server threads only use the cached value.
+        // With the token switched off it is left untouched in secure storage.
+        if (LocalPolicyStore.localRequireToken() && currentToken() == null) return;
+        LocalModeController.Result result = modeController.startLocal();
+        appendOutput(result.message() + "\n");
+        updateControls();
+    }
+
+    private void copyClaudeCommand() {
+        int port = modeController.running() ? modeController.port() : LocalPolicyStore.localSettings().port();
+        if (!LocalPolicyStore.localRequireToken()) {
+            copyToClipboard(LocalToken.claudeCodeCommand(port));
+            appendOutput("Copied the Claude Code command to the clipboard. The token is switched off in Preferences, "
+                    + "so the command has no header.\n");
+            return;
+        }
+        String token = currentToken();
+        if (token == null) return;
+        copyToClipboard(LocalToken.claudeCodeCommand(port, token));
+        appendOutput("Copied the Claude Code command to the clipboard. It contains the token: paste it into a terminal "
+                + "and do not share it.\n");
+    }
+
+    private void copyToken() {
+        if (!LocalPolicyStore.localRequireToken()) return;
+        String token = currentToken();
+        if (token == null) return;
+        copyToClipboard(token);
+        appendOutput("Copied the token to the clipboard.\n");
+    }
+
+    private void copyToClipboard(String text) {
+        Clipboard clipboard = new Clipboard(status.getDisplay());
+        try {
+            clipboard.setContents(new Object[] {text}, new Transfer[] {TextTransfer.getInstance()});
+        } finally {
+            clipboard.dispose();
+        }
+    }
+
+    /** The token, or null (with a message) when secure storage fails. The token is never written to the output. */
+    private String currentToken() {
+        try {
+            return localToken.current();
+        } catch (IOException | RuntimeException e) {
+            appendOutput("Could not read or create the token. Check Eclipse secure storage.\n");
+            return null;
+        }
+    }
+
+    private void toggleTokenVisible() {
+        if (tokenShown || !LocalPolicyStore.localRequireToken()) {
+            hideToken();
+        } else {
+            String token = currentToken();
+            if (token == null) return;
+            tokenShown = true;
+            tokenText.setText(token);
+            tokenText.setEchoChar((char) 0);
+            show(tokenText, true);
+            showTokenButton.setText("Hide token");
+        }
+        status.getParent().layout(true, true);
+    }
+
+    /** Masks the token again and removes it from the field. */
+    private void hideToken() {
+        tokenShown = false;
+        if (tokenText == null || tokenText.isDisposed()) return;
+        tokenText.setText("");
+        tokenText.setEchoChar('*');
+        show(tokenText, false);
+        showTokenButton.setText("Show token");
+        status.getParent().layout(true, true);
+    }
+
+    private void newToken() {
+        if (!LocalPolicyStore.localRequireToken()) return;
+        if (!MessageDialog.openConfirm(getSite().getShell(), "New Token",
+                "Create a new token? The old token stops working at once, so Claude Code must be set up again "
+                        + "with the new command.")) return;
+        try {
+            String token = localToken.rotate();
+            if (tokenShown) tokenText.setText(token);
+            appendOutput("New token created. The old token no longer works. Copy the Claude Code command again.\n");
+        } catch (IOException | RuntimeException e) {
+            appendOutput("Could not store a new token. Check Eclipse secure storage; the old token stays valid.\n");
+        }
+    }
+
+    private void editLocalPermissions() {
+        if (DesktopPermissionsDialog.editLocalEndpoint(getSite().getShell())) {
+            appendOutput("Saved the permissions of the local endpoint. They apply to its next call.\n");
+        }
+        refreshPolicyLine();
+    }
+
+    /** Called from a server thread: records tool, result class and duration, never arguments or results. */
+    private void recordCall(String tool, String resultClass, long millis) {
+        String line = "Call " + tool + ": " + resultClass + " (" + millis + " ms)";
+        Display display = uiDisplay;
+        if (display == null || display.isDisposed()) return;
+        try {
+            display.asyncExec(() -> {
+                if (status.isDisposed()) return;
+                callLog.addLast(line);
+                while (callLog.size() > CALL_LOG_SIZE) callLog.removeFirst();
+                appendOutput(line + "\n");
+            });
+        } catch (SWTException e) {
+            // The display is going away.
+        }
+    }
+
+    private void showRecentCalls() {
+        appendOutput(callLog.isEmpty() ? "No calls yet.\n"
+                : "Last " + callLog.size() + " calls:\n" + String.join("\n", callLog) + "\n");
+    }
+
+    /** What the mode controller needs from this view. */
+    private final class ViewHost implements LocalModeController.Host {
+        @Override
+        public boolean localAllowed() {
+            return LocalPolicyStore.localAllowed();
+        }
+
+        @Override
+        public int port() {
+            return LocalPolicyStore.localSettings().port();
+        }
+
+        @Override
+        public boolean projectReady() {
+            return selectedProject != null && selectedProject.isAccessible() && adtClient != null
+                    && adtClient.isLoggedIn();
+        }
+
+        @Override
+        public void stopRelay() {
+            disconnectRelay();
+        }
+
+        @Override
+        public void retireClient() {
+            McpServerView.this.retireClient();
+        }
+
+        @Override
+        public LocalEndpoint newEndpoint(int port) {
+            ToolExecutor executor = new ToolExecutor(sapTools(), adtClient);
+            String version = Activator.getDefault().getBundle().getVersion().toString();
+            return LocalMcpServer.create(new LocalEndpointConfig(port, localToken::currentOrNull,
+                    LocalPolicyStore::localRequireToken, executor,
+                    LocalPolicyStore::effectiveLocal, () -> ErrorDetailSource.effective(ErrorDetail.LOCAL_DEFAULT),
+                    () -> System.nanoTime() / 1_000_000, version, McpServerView.this::recordCall,
+                    LocalEndpointConfig.DEFAULT_DEADLINE));
+        }
+
+        @Override
+        public void persistMode(ServerMode mode) {
+            try {
+                LocalPolicyStore.localSettings().saveMode(mode);
+            } catch (IllegalStateException e) {
+                // The mode is not remembered; it still applies for this session.
+            }
+        }
     }
 
     private void createPairingControls(Composite parent) {
         Composite pairActions = new Composite(parent, SWT.NONE);
         pairActions.setLayout(new RowLayout(SWT.HORIZONTAL));
         pairActions.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        relayOnly.add(pairActions);
         pairButton = button(pairActions, "Pair Desktop", this::pairDesktop);
         copyLinkButton = button(pairActions, "Copy", this::copyPairingLink);
         pairRemaining = new Label(pairActions, SWT.NONE);
@@ -152,11 +455,13 @@ public class McpServerView extends ViewPart {
         pairedLabel.setText("Paired desktops. Right-click a desktop for its permissions; they apply on top of the "
                 + "global settings in Preferences → MCP Relay.");
         pairedLabel.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        relayOnly.add(pairedLabel);
         pairedTable = new Table(parent, SWT.BORDER | SWT.FULL_SELECTION | SWT.V_SCROLL);
         pairedTable.setHeaderVisible(true);
         GridData tableData = new GridData(SWT.FILL, SWT.CENTER, true, false);
         tableData.heightHint = 70;
         pairedTable.setLayoutData(tableData);
+        relayOnly.add(pairedTable);
         String[] titles = {"Desktop", "Key", "Permissions", "Paired since"};
         int[] widths = {160, 150, 180, 180};
         for (int i = 0; i < titles.length; i++) {
@@ -166,6 +471,8 @@ public class McpServerView extends ViewPart {
         }
         Composite pairedActions = new Composite(parent, SWT.NONE);
         pairedActions.setLayout(new RowLayout(SWT.HORIZONTAL));
+        pairedActions.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        relayOnly.add(pairedActions);
         desktopPermissionsButton = button(pairedActions, "Permissions...", this::editDesktopPermissions);
         removePairedButton = button(pairedActions, "Remove...", this::removePaired);
         button(pairedActions, "Global Permissions...", this::openGlobalSettings);
@@ -374,7 +681,7 @@ public class McpServerView extends ViewPart {
         boolean hasProject = selectedProject != null && selectedProject.isAccessible();
         registerButton.setText(registering ? "Cancel Registration" : enrolled ? "Register Again" : "Register Eclipse");
         registerButton.setEnabled(bridge == null && !selectingProject);
-        sapButton.setEnabled(bridge == null && !registering && !selectingProject);
+        sapButton.setEnabled(bridge == null && !registering && !selectingProject && !modeController.running());
         bridgeButton.setText(bridge == null ? "Connect Relay" : connected ? "Disconnect Relay" : "Cancel Connection");
         bridgeButton.setEnabled(!selectingProject && (bridge != null || hasProject && enrolled && !registering));
         String relayStatus = registering ? "Waiting for registration" : !enrolled ? "Registration required"
@@ -382,15 +689,35 @@ public class McpServerView extends ViewPart {
         String projectStatus = selectingProject ? "Opening ADT project" : !hasProject ? "Select an ABAP project"
                 : "ABAP project " + selectedProject.getName();
         if (!selectingProject && adtClient != null) projectStatus += " · " + adtClient.getUsername();
-        status.setText(projectStatus + " | " + relayStatus);
+        if (modeController.mode() == ServerMode.LOCAL) {
+            boolean running = modeController.running();
+            String user = adtClient == null ? "?" : adtClient.getUsername();
+            boolean tokenRequired = LocalPolicyStore.localRequireToken();
+            tokenRequiredShown = tokenRequired;
+            status.setText(running ? "Listening on http://127.0.0.1:" + modeController.port() + "/mcp"
+                    + (tokenRequired ? "" : " · no token") + " · SAP user " + user
+                    : projectStatus + " | Local endpoint stopped" + (tokenRequired ? "" : " | no token"));
+            showTokenButton.setEnabled(tokenRequired);
+            copyTokenButton.setEnabled(tokenRequired);
+            newTokenButton.setEnabled(tokenRequired);
+            if (!tokenRequired) hideToken();
+            localStartButton.setText(running ? "Stop Local Endpoint" : "Start Local Endpoint");
+            localStartButton.setEnabled(!selectingProject && (running || hasProject));
+            localPermissionsButton.setEnabled(!LocalPolicyStore.locked());
+        } else {
+            status.setText(projectStatus + " | " + relayStatus);
+        }
         pairButton.setEnabled(connected && pairing != null);
         refreshPolicyLine();
         status.getParent().layout(true, true);
     }
 
     private void refreshPolicyLine() {
-        String text = LocalPolicyStore.load().summary() + " | Unencrypted relay calls: "
-                + (LocalPolicyStore.allowUnencrypted() ? "allowed" : "blocked");
+        String text = modeController != null && modeController.mode() == ServerMode.LOCAL
+                ? DesktopPermissionsDialog.localSummary() + " | " + LocalPolicyStore.errorDetailSummary()
+                : LocalPolicyStore.load().summary() + " | Unencrypted relay calls: "
+                        + (LocalPolicyStore.allowUnencrypted() ? "allowed" : "blocked") + " | "
+                        + LocalPolicyStore.errorDetailSummary();
         if (!text.equals(policyLine.getText())) {
             policyLine.setText(text);
             policyLine.getParent().layout(true, true);
@@ -461,7 +788,7 @@ public class McpServerView extends ViewPart {
     }
 
     private void selectProject() {
-        if (bridge != null || selectingProject) return;
+        if (bridge != null || selectingProject || modeController.running()) return;
         ElementListSelectionDialog dialog = new ElementListSelectionDialog(getSite().getShell(), new LabelProvider() {
             @Override
             public String getText(Object element) {
@@ -504,6 +831,7 @@ public class McpServerView extends ViewPart {
             }
             if (status.isDisposed() || generation != attempt) return false;
             AdtProjectClient candidate = new AdtProjectClient(project);
+            AdtCapabilities[] discovered = {AdtCapabilities.none()};
             boolean installed = false;
             try {
                 new ProgressMonitorDialog(getSite().getShell()).run(true, true, monitor -> {
@@ -511,6 +839,9 @@ public class McpServerView extends ViewPart {
                     try {
                         if (monitor.isCanceled()) throw new InterruptedException();
                         candidate.login(monitor);
+                        if (monitor.isCanceled()) throw new InterruptedException();
+                        // Only tools added after phase 3 depend on discovery; skip the request until one exists.
+                        if (ToolRegistry.needsDiscovery()) discovered[0] = AdtCapabilities.discover(candidate);
                         if (monitor.isCanceled()) throw new InterruptedException();
                     } catch (InterruptedException e) {
                         throw e;
@@ -523,6 +854,7 @@ public class McpServerView extends ViewPart {
                 if (status.isDisposed() || generation != attempt) return false;
                 retireClient();
                 adtClient = candidate;
+                capabilities = discovered[0];
                 selectedProject = project;
                 installed = true;
                 Activator.getDefault().getPreferenceStore().setValue(PreferenceInitializer.PREF_LAST_PROJECT, project.getName());
@@ -547,6 +879,7 @@ public class McpServerView extends ViewPart {
         if (adtClient != null) {
             adtClient.logout();
             adtClient = null;
+            capabilities = AdtCapabilities.none();
         }
     }
 
@@ -554,9 +887,22 @@ public class McpServerView extends ViewPart {
         if (status.isDisposed()) return;
         refreshPolicyLine();
         refreshPairingLine();
+        if (modeController.mode() == ServerMode.LOCAL && LocalPolicyStore.localRequireToken() != tokenRequiredShown) {
+            // local.requireToken changed in Preferences (or by the administrator): the endpoint reads it per request.
+            updateControls();
+            if (tokenRequiredShown && modeController.running()) currentToken();
+        }
+        if (modeController.mode() != shownMode) {
+            // local.allowed was turned off while Local mode was active: the endpoint is already stopped.
+            applyMode();
+            appendOutput("Local mode is disabled by your administrator. Switched to Relay mode.\n");
+            updateControls();
+        }
         if (!selectingProject && projectConnectionChanged()) {
+            String localLine = modeController.projectCheck(true);
             disconnectRelay();
-            appendOutput("The selected ADT project was closed or its login changed. Select the ABAP project again.\n");
+            appendOutput(localLine != null ? localLine + " Select the ABAP project again.\n"
+                    : "The selected ADT project was closed or its login changed. Select the ABAP project again.\n");
             updateControls();
         }
         status.getDisplay().timerExec(1000, this::checkProjectConnection);
@@ -568,11 +914,7 @@ public class McpServerView extends ViewPart {
     }
 
     private List<McpTool> sapTools() {
-        return List.of(new SearchObjectTool(adtClient), new GetSourceTool(adtClient), new SetSourceTool(adtClient),
-                new ObjectStructureTool(adtClient), new LockTool(adtClient), new UnlockTool(adtClient),
-                new SyntaxCheckTool(adtClient), new ActivateTool(adtClient), new InactiveObjectsTool(adtClient),
-                new CreateObjectTool(adtClient), new RunUnitTestTool(adtClient), new AtcRunTool(adtClient),
-                new UsageReferencesTool(adtClient), new SqlQueryTool(adtClient), new AbapDocuTool(adtClient));
+        return ToolRegistry.forProject(adtClient, capabilities);
     }
 
     private void toggleRelay() {
@@ -681,6 +1023,8 @@ public class McpServerView extends ViewPart {
         LegacyCalls.onRefusal(null);
         E2eServices.pinStore().removeListener(pinListener);
         cancelRegistration();
+        Activator.registerLocalEndpointStopper(null);
+        modeController.stopLocal();
         disconnectRelay();
         super.dispose();
     }

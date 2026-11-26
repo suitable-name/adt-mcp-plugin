@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework">
+  <namespace id="com.sap.adt"/>
+  <type id="ExceptionResourceNoAccess"/>
+  <message lang="EN">No authorization to change object ZCL_DEMO (S_DEVELOP)</message>
+  <localizedMessage lang="DE">Keine Berechtigung zum Aendern von Objekt ZCL_DEMO (S_DEVELOP)</localizedMessage>
+  <properties>
+    <entry key="T100KEY-ID">S1</entry>
+    <entry key="T100KEY-NO">203</entry>
+    <entry key="T100KEY-V1">ZCL_DEMO</entry>
+  </properties>
+</exc:exception>

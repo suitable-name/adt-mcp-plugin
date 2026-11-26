@@ -6,10 +6,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.sap.adt.mcp.server.ErrorDetail;
+import com.sap.adt.mcp.server.ErrorDetailSource;
 import com.sap.adt.mcp.server.LocalPolicy;
 import com.sap.adt.mcp.server.PolicyDenials;
 import com.sap.adt.mcp.server.ToolExecutor;
@@ -32,6 +35,7 @@ public final class StreamRequests implements StreamHandler {
     private final Pairing pairing;
     private final Function<String, LocalPolicy> localPolicy;
     private final String serverVersion;
+    private final Supplier<ErrorDetail> errorDetail;
     private final Map<Integer, Session> sessions = Collections.synchronizedMap(new LinkedHashMap<Integer, Session>() {
         private static final long serialVersionUID = 1L;
 
@@ -57,10 +61,18 @@ public final class StreamRequests implements StreamHandler {
      */
     public StreamRequests(ToolExecutor executor, Pairing pairing, Function<String, LocalPolicy> localPolicy,
             String serverVersion) {
+        this(executor, pairing, localPolicy, serverVersion,
+                () -> ErrorDetailSource.effective(ErrorDetail.ENCRYPTED_DEFAULT));
+    }
+
+    /** @param errorDetail the effective {@code errors.detail} level of a call on a stream, read on every call */
+    public StreamRequests(ToolExecutor executor, Pairing pairing, Function<String, LocalPolicy> localPolicy,
+            String serverVersion, Supplier<ErrorDetail> errorDetail) {
         this.executor = executor;
         this.pairing = pairing;
         this.localPolicy = localPolicy;
         this.serverVersion = serverVersion;
+        this.errorDetail = errorDetail;
     }
 
     /** The transport calls this when a stream closes, so its session state goes away. */
@@ -164,7 +176,7 @@ public final class StreamRequests implements StreamHandler {
         if ("tools/list".equals(method)) {
             return executor.list(id, relayAllowed, local);
         }
-        return executor.call(id, params, relayAllowed, policy.packageScopes(), local);
+        return executor.call(id, params, relayAllowed, policy.packageScopes(), local, errorDetail.get());
     }
 
     private Session session(StreamContext context) {
