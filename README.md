@@ -39,6 +39,18 @@ claude mcp add --scope user --transport http sap-adt http://127.0.0.1:47827/mcp 
 
 Claude Code keeps the header, and so the token, as plain text in `~/.claude.json`. For a project file such as `.mcp.json`, reference an environment variable instead of the token: `"Authorization": "Bearer ${SAP_ADT_TOKEN}"`.
 
+**Claude Desktop.** Claude Desktop only starts MCP servers as local programs over stdio, so it reaches the endpoint through the desktop client's `local` command, which forwards stdio to `http://127.0.0.1:<port>/mcp`. It needs no relay profile and only ever connects to 127.0.0.1. Click **Copy token** and put the token into the entry's `env`; leave `env` out if the token requirement is off. Merge the entry into `claude_desktop_config.json` and restart Claude Desktop:
+
+```json
+"sap-adt-local": {
+  "command": "C:\\Tools\\sap-adt-mcp-client.exe",
+  "args": ["local", "--port", "47827"],
+  "env": { "SAP_ADT_LOCAL_TOKEN": "<token from Copy token>" }
+}
+```
+
+The token is then plain text in that file, as with Claude Code. If the endpoint is not running, a call fails with "not reachable, so nothing ran"; a wrong or missing token names `SAP_ADT_LOCAL_TOKEN`.
+
 **Turning the token off.** On a single-user machine you can run without a token. Untick **Require a bearer token for the local endpoint** in **Preferences → MCP Relay → Local mode** (the preference is `local.requireToken`, default `true`). The change applies to the next request without restarting the endpoint. The status line then reads "Listening on http://127.0.0.1:47827/mcp · no token · SAP user <name>", **Show token**, **Copy token** and **New token** are disabled, and **Copy Claude Code command** copies the command without the header:
 
 ```powershell
