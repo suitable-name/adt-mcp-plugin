@@ -5,7 +5,10 @@
 //! the run-time value, else the built binary next to the test executable (Cargo puts binaries in
 //! an ancestor directory of the test, such as `target/debug`).
 
-use std::{env, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 /// The relay binary.
 pub const SERVER: &str = "sap-adt-mcp-server-relay";
@@ -43,7 +46,28 @@ pub fn path(name: &str) -> PathBuf {
         .unwrap_or_else(|| {
             panic!(
                 "Cargo built no binary {name}. Check that its source (src/main.rs or \
-                 src/bin/{name}.rs) is committed, and run the tests with cargo test."
+                 src/bin/{name}.rs) is committed, and run the tests with cargo test. {}",
+                built()
             )
         })
+}
+
+/// What Cargo did provide: the binaries it named in the environment, and the files next to the
+/// relay binary.
+fn built() -> String {
+    let named: Vec<String> = env::vars_os()
+        .filter_map(|(key, _)| key.into_string().ok())
+        .filter(|key| key.starts_with("CARGO_BIN_EXE_"))
+        .collect();
+    let files: Vec<String> = env::var_os(format!("CARGO_BIN_EXE_{SERVER}"))
+        .map(PathBuf::from)
+        .and_then(|server| server.parent().map(Path::to_path_buf))
+        .and_then(|directory| fs::read_dir(directory).ok())
+        .map_or_else(Vec::new, |entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        });
+    format!("Binaries Cargo named: {named:?}. Files next to the relay: {files:?}.")
 }

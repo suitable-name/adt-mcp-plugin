@@ -111,6 +111,13 @@ jobs:
       - name: Clippy (pedantic and nursery, warnings are errors)
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
+      - name: Binary Targets
+        # The integration tests start both binaries; show what the checkout and Cargo provide.
+        run: |
+          git ls-files --stage src/bin src/main.rs Cargo.toml
+          cargo metadata --locked --no-deps --format-version 1 \
+            | jq -r '.packages[].targets[] | "\(.kind | join(",")) \(.name) \(.src_path)"'
+
       - name: Tests
         run: cargo test --locked --all-features --no-fail-fast
 
