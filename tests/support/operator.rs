@@ -15,7 +15,7 @@ pub struct Operator {
 }
 
 impl Operator {
-    pub fn start(binary: &str, pki: &Path) -> Result<Self> {
+    pub fn start(binary: &Path, pki: &Path) -> Result<Self> {
         let size = PtySize {
             rows: 48,
             // Wide enough to show a whole link on one row.

@@ -16,6 +16,8 @@ use trillium_client::Status;
 
 use sap_adt_mcp_server_relay::{https, rt, rt::timeout};
 
+#[path = "support/binaries.rs"]
+mod binaries;
 #[path = "support/endpoints.rs"]
 mod endpoints;
 #[path = "support/headless_issue.rs"]
@@ -26,30 +28,16 @@ mod operator;
 mod rogue;
 #[path = "support/terminal.rs"]
 mod terminal;
+use binaries::{DESKTOP, SERVER};
 use operator::Operator;
 
-// The binaries Cargo built for this test run. `option_env!`, not `env!`: Cargo defines these
-// when it builds the tests for `cargo test`, but not always for `cargo check --all-targets`
-// (the minimum-version step in CI), which builds no binaries. `process` refuses an empty path.
-const SERVER: &str = match option_env!("CARGO_BIN_EXE_sap-adt-mcp-server-relay") {
-    Some(path) => path,
-    None => "",
-};
-const DESKTOP: &str = match option_env!("CARGO_BIN_EXE_sap-adt-mcp-client") {
-    Some(path) => path,
-    None => "",
-};
 /// Link lifetime of the headless server (the relay only accepts a value below 10 minutes).
 const LINK_TTL_MS: u64 = 5000;
 type Logs = Lines<BufReader<ChildStderr>>;
 type Socket = WebSocketStream<TlsStream<TcpStream>>;
 
 fn process(binary: &str) -> Command {
-    assert!(
-        !binary.is_empty(),
-        "Cargo did not provide the binary path; run the tests with cargo test."
-    );
-    let mut command = Command::new(binary);
+    let mut command = Command::new(binaries::path(binary));
     command
         .kill_on_drop(true)
         .env("RUST_LOG", "info")
@@ -112,7 +100,7 @@ impl Registration {
             .status()
             .await?;
         ensure!(status.success(), "Server initialization failed.");
-        let operator = Operator::start(SERVER, pki)?;
+        let operator = Operator::start(&binaries::path(SERVER), pki)?;
         operator.visible("Enrollment").await?;
         operator.keys(b"\t\t\t")?;
         operator.visible("No Eclipse bridge is connected.").await?;

@@ -41,12 +41,27 @@ jobs:
         # Retries every error and falls back to the Apache archive; see the script.
         run: bash "$GITHUB_WORKSPACE/.github/scripts/install-maven.sh" "$MAVEN_VERSION" "$MAVEN_SHA512"
 
+      # The same build as the update-site workflow's own, because its output is what that
+      # workflow publishes (see update-site below).
       - name: Build Plugin (Tycho)
         working-directory: java-plugin/sap-adt-mcp-server
-        run: mvn --batch-mode --no-transfer-progress clean verify
+        run: |
+          mvn --batch-mode --version | tee "$RUNNER_TEMP/maven-version.txt"
+          grep -Fq 'Apache Maven 3.10.0 (' "$RUNNER_TEMP/maven-version.txt"
+          qualifier=$(date -u +%Y%m%d%H%M%S)
+          mvn --batch-mode --no-transfer-progress "-DforceContextQualifier=$qualifier" clean verify
 
       - name: Java Harnesses
         run: bash java-plugin/sap-adt-mcp-server/tests/run-harnesses.sh
+
+      - name: Keep Built Update Site
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eclipse-update-site
+          path: java-plugin/sap-adt-mcp-server/com.sap.adt.mcp.server.site/target/repository
+          if-no-files-found: error
+          retention-days: 1
 
   rust:
     name: Rust (${{ matrix.os }})
@@ -98,3 +113,20 @@ jobs:
 
       - name: Tests
         run: cargo test --locked --all-features --no-fail-fast
+
+  update-site:
+    name: Eclipse Update Site
+    # After both: the plugin built with its harnesses, and the Rust jobs passed on Linux and
+    # Windows. Pushes only (the plugin job keeps its build only on pushes); the called workflow
+    # publishes only from the default branch.
+    needs: [plugin, rust]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/eclipse-update-site.yml
+    # Publish what the plugin job built instead of building again.
+    with:
+      site-artifact: eclipse-update-site
+    # A called workflow can use at most what its caller grants: Pages needs these two.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

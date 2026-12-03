@@ -1,7 +1,18 @@
 name: Eclipse Update Site
 
 on:
+  # By hand: builds the site itself. From CI (ci.yml), after the plugin build and the Rust jobs
+  # passed: publishes the site the CI plugin job built, without building again. Either way the
+  # site is published only from the default branch.
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      site-artifact:
+        description: >-
+          Name of an artifact of the calling run that holds the built update site
+          (com.sap.adt.mcp.server.site/target/repository). Empty builds the site here.
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -11,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and Verify
+    name: ${{ inputs.site-artifact == '' && 'Build and Verify' || 'Reuse CI Build' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -21,19 +32,29 @@ jobs:
         working-directory: java-plugin/sap-adt-mcp-server
 
     steps:
+      - name: Download CI Build
+        if: inputs.site-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.site-artifact }}
+          path: java-plugin/sap-adt-mcp-server/com.sap.adt.mcp.server.site/target/repository
+
       - name: Check Out Sources
+        if: inputs.site-artifact == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: true
 
       - name: Set Up JDK 21
+        if: inputs.site-artifact == ''
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Install Maven 3.10.0
+        if: inputs.site-artifact == ''
         env:
           MAVEN_VERSION: '3.10.0'
           # SHA-512 published by Apache for the binary tarball.
@@ -42,6 +63,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/.github/scripts/install-maven.sh" "$MAVEN_VERSION" "$MAVEN_SHA512"
 
       - name: Build Eclipse Update Site
+        if: inputs.site-artifact == ''
         run: |
           mvn --batch-mode --version | tee "$RUNNER_TEMP/maven-version.txt"
           grep -Fq 'Apache Maven 3.10.0 (' "$RUNNER_TEMP/maven-version.txt"
@@ -49,6 +71,7 @@ jobs:
           mvn --batch-mode --no-transfer-progress "-DforceContextQualifier=$qualifier" clean verify
 
       - name: Run Java Harnesses
+        if: inputs.site-artifact == ''
         working-directory: ${{ github.workspace }}
         run: bash java-plugin/sap-adt-mcp-server/tests/run-harnesses.sh
 

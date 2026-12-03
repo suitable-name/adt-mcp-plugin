@@ -17,6 +17,8 @@ use client::Host;
 use fake_plugin::{ARGUMENT_MARKER, FakePlugin, RESULT_MARKER, SERVER_NAME};
 use setup::{EclipseIdentity, LogBuffer, Relay, desktop_fingerprint, run_client, text, tls};
 
+#[path = "support/binaries.rs"]
+mod binaries;
 #[path = "support/e2e_client.rs"]
 mod client;
 #[path = "support/fake_plugin.rs"]
