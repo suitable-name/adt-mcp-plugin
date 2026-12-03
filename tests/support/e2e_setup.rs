@@ -27,12 +27,25 @@ use smol::{
 
 use crate::{https, rt};
 
-pub const SERVER: &str = env!("CARGO_BIN_EXE_sap-adt-mcp-server-relay");
-pub const DESKTOP: &str = env!("CARGO_BIN_EXE_sap-adt-mcp-client");
+// The binaries Cargo built for this test run. `option_env!`, not `env!`: Cargo defines these
+// when it builds the tests for `cargo test`, but not always for `cargo check --all-targets`
+// (the minimum-version step in CI), which builds no binaries. `process` refuses an empty path.
+pub const SERVER: &str = match option_env!("CARGO_BIN_EXE_sap-adt-mcp-server-relay") {
+    Some(path) => path,
+    None => "",
+};
+pub const DESKTOP: &str = match option_env!("CARGO_BIN_EXE_sap-adt-mcp-client") {
+    Some(path) => path,
+    None => "",
+};
 /// Largest response body the helpers accept.
 const BODY_LIMIT: usize = 1024 * 1024;
 
 pub fn process(binary: &str) -> Command {
+    assert!(
+        !binary.is_empty(),
+        "Cargo did not provide the binary path; run the tests with cargo test."
+    );
     let mut command = Command::new(binary);
     command
         .kill_on_drop(true)

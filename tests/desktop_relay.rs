@@ -28,14 +28,27 @@ mod rogue;
 mod terminal;
 use operator::Operator;
 
-const SERVER: &str = env!("CARGO_BIN_EXE_sap-adt-mcp-server-relay");
-const DESKTOP: &str = env!("CARGO_BIN_EXE_sap-adt-mcp-client");
+// The binaries Cargo built for this test run. `option_env!`, not `env!`: Cargo defines these
+// when it builds the tests for `cargo test`, but not always for `cargo check --all-targets`
+// (the minimum-version step in CI), which builds no binaries. `process` refuses an empty path.
+const SERVER: &str = match option_env!("CARGO_BIN_EXE_sap-adt-mcp-server-relay") {
+    Some(path) => path,
+    None => "",
+};
+const DESKTOP: &str = match option_env!("CARGO_BIN_EXE_sap-adt-mcp-client") {
+    Some(path) => path,
+    None => "",
+};
 /// Link lifetime of the headless server (the relay only accepts a value below 10 minutes).
 const LINK_TTL_MS: u64 = 5000;
 type Logs = Lines<BufReader<ChildStderr>>;
 type Socket = WebSocketStream<TlsStream<TcpStream>>;
 
 fn process(binary: &str) -> Command {
+    assert!(
+        !binary.is_empty(),
+        "Cargo did not provide the binary path; run the tests with cargo test."
+    );
     let mut command = Command::new(binary);
     command
         .kill_on_drop(true)
