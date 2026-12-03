@@ -1,10 +1,9 @@
-//! The package's binaries, as the integration tests start them.
+//! The programs the integration tests start.
 //!
-//! Cargo tells a test where it built the binaries through `CARGO_BIN_EXE_<name>`, but not the same
-//! way in every version: some define it when the test is compiled, newer ones (CI's stable) only
-//! when the test runs, and `cargo check` builds no binaries at all. So a path is taken from the
-//! compile-time value, else the run-time value, else the built binary next to the test executable
-//! (Cargo puts binaries in an ancestor directory of the test, such as `target/debug`).
+//! Cargo tells a test where it built the package's binaries through `CARGO_BIN_EXE_<name>`, when
+//! the test is compiled and again when it runs. A path is taken from the compile-time value, else
+//! the run-time value, else the built binary next to the test executable (Cargo puts binaries in
+//! an ancestor directory of the test, such as `target/debug`).
 
 use std::{env, path::PathBuf};
 
@@ -13,17 +12,18 @@ pub const SERVER: &str = "sap-adt-mcp-server-relay";
 /// The desktop client binary.
 pub const DESKTOP: &str = "sap-adt-mcp-client";
 
-/// The path of the binary `name` ([`SERVER`] or [`DESKTOP`]).
+/// The path of the program `name`: for [`SERVER`] and [`DESKTOP`] the binary Cargo built, any
+/// other program (such as a JDK tool's path) as given.
 ///
 /// # Panics
-/// Cargo gave no path and no built binary is next to the test: the tests were not started with
-/// `cargo test`.
+/// Cargo built no binary `name`: the package has no such binary target (its source file is
+/// missing, for example not committed), or the tests were not started with `cargo test`.
 pub fn path(name: &str) -> PathBuf {
     // `option_env!` needs a literal name.
     let compiled = match name {
         SERVER => option_env!("CARGO_BIN_EXE_sap-adt-mcp-server-relay"),
         DESKTOP => option_env!("CARGO_BIN_EXE_sap-adt-mcp-client"),
-        _ => None,
+        _ => return PathBuf::from(name),
     };
     if let Some(path) = compiled {
         return PathBuf::from(path);
@@ -41,6 +41,9 @@ pub fn path(name: &str) -> PathBuf {
                 .find(|candidate| candidate.is_file())
         })
         .unwrap_or_else(|| {
-            panic!("Cargo did not provide the path of {name}; run the tests with cargo test.")
+            panic!(
+                "Cargo built no binary {name}. Check that its source (src/main.rs or \
+                 src/bin/{name}.rs) is committed, and run the tests with cargo test."
+            )
         })
 }
